@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\CodexControlCenter.Core\CodexControlCenter.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+    <PackageReference Include="System.Speech" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToPublishDirectory="PreserveNewest" />
+    <Resource Include="Assets\Workbench.ico" />
+    <Resource Include="Assets\Vantage-dark-256.png" />
+    <Content Include="..\Integration\skills\codex-control-center-vault\SKILL.md"
+             Link="BundledSkills\codex-control-center-vault\SKILL.md"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\Integration\skills\control-center-follow\SKILL.md"
+             Link="BundledSkills\Workspace\control-center-follow\SKILL.md"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\Integration\skills\control-center-review\SKILL.md"
+             Link="BundledSkills\Workspace\control-center-review\SKILL.md"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\Integration\skills\control-center-session-actions\SKILL.md"
+             Link="BundledSkills\Workspace\control-center-session-actions\SKILL.md"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="EditorWeb\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <ApplicationIcon>Assets\Workbench.ico</ApplicationIcon>
+    <Version>0.6.18</Version>
+    <Product>Vantage</Product>
+    <Title>Vantage</Title>
+    <Description>Vantage · Codex operations</Description>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+</Project>

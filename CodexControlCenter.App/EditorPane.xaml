@@ -1,0 +1,53 @@
+<UserControl x:Class="CodexControlCenter.App.EditorPane"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:local="clr-namespace:CodexControlCenter.App"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:wv="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+             Background="{DynamicResource Canvas}" Foreground="{DynamicResource Ink}" AllowDrop="True"
+             PreviewDragOver="FileDragOver" PreviewDrop="FileDrop">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="34"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="28"/>
+        </Grid.RowDefinitions>
+        <local:ConsoleFrame Grid.Row="0" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource FrameLine}" BorderThickness="0,0,0,1">
+        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,5">
+            <TextBlock Text="FILE ACTIONS" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" Margin="0,0,11,0"/>
+            <Button Content="Open" Click="Open_Click" AutomationProperties.Name="Open file"/>
+            <CheckBox x:Name="FollowToggleControl" Content="Follow" IsChecked="False" Margin="8,0,2,0" VerticalAlignment="Center"
+                      AutomationProperties.Name="Follow Codex edits" ToolTip="Open the latest file Codex edits in this chat"/>
+            <Button Content="Save" Click="Save_Click" Margin="7,0,0,0"/>
+            <Button Content="Save copy" Click="SaveCopy_Click" Margin="7,0,0,0"/>
+            <Button Content="Reload" Click="Reload_Click" Margin="7,0,0,0"/>
+            <Button Content="Save all" Click="SaveAll_Click" Margin="7,0,0,0"/>
+            <Button Content="Close tab" Click="Close_Click" Margin="7,0,0,0"/>
+            <Button Content="Attach selection" Click="AttachSelection_Click" Margin="7,0,0,0"/>
+        </WrapPanel>
+        </local:ConsoleFrame>
+        <ListBox x:Name="TabList" Grid.Row="1" SelectionChanged="TabList_SelectionChanged"
+                 Background="{DynamicResource Panel}" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                 ScrollViewer.VerticalScrollBarVisibility="Disabled">
+            <ListBox.ItemsPanel>
+                <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+                <DataTemplate><TextBlock Text="{Binding Label}" FontFamily="{DynamicResource TechFont}" Margin="10,4"/></DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+        <wv:WebView2 x:Name="EditorView" Grid.Row="2" DefaultBackgroundColor="#080D10" Visibility="Hidden"/>
+        <Border Grid.Row="2" Background="{DynamicResource CoordinateGrid}" IsHitTestVisible="False"
+                Visibility="{Binding Visibility, ElementName=EditorEmpty}">
+            <local:ConsoleFrame Background="{DynamicResource Recessed}" BorderBrush="{DynamicResource FrameLine}" BorderThickness="1"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" Padding="14,9">
+                <TextBlock x:Name="EditorEmpty" Text="Open a file from Project Explorer"
+                           Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+            </local:ConsoleFrame>
+        </Border>
+        <Border Grid.Row="3" Background="{DynamicResource Panel}" Padding="9,0" BorderBrush="{DynamicResource Raised}" BorderThickness="0,1,0,0">
+            <TextBlock x:Name="EditorStatus" FontFamily="{DynamicResource TechFont}" Text="Open a UTF-8 text file to edit. Nothing is sent to Codex."
+                       VerticalAlignment="Center" Foreground="{DynamicResource Muted}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" TextTrimming="CharacterEllipsis"/>
+        </Border>
+    </Grid>
+</UserControl>

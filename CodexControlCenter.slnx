@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="CodexControlCenter.App/CodexControlCenter.App.csproj" />
+  <Project Path="CodexControlCenter.Core/CodexControlCenter.Core.csproj" />
+  <Project Path="CodexControlCenter.Tests/CodexControlCenter.Tests.csproj" />
+</Solution>

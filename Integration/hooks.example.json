@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe -NoProfile -NonInteractive -File \"C:\\REPLACE_WITH_ABSOLUTE_PATH\\register-session.ps1\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
+

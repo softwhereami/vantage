@@ -1,0 +1,221 @@
+<UserControl x:Class="CodexControlCenter.App.ConversationPane"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:CodexControlCenter.App"
+             HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="VisibleWhenTrue"/>
+        <Style x:Key="ActivitySourceLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontFamily" Value="{DynamicResource TechFont}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsLive}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource Success}"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <DataTemplate x:Key="ConversationRow">
+            <Grid Margin="8,0">
+                <Border x:Name="Card" Padding="3,7,5,9">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,1">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding SourceLabel}" Style="{StaticResource ActivitySourceLabel}"
+                                       Visibility="{Binding IsActivity, Converter={StaticResource VisibleWhenTrue}}"/>
+                            <TextBlock Text="{Binding Time, StringFormat=[{0}]}" ToolTip="{Binding FullTime}" VerticalAlignment="Center"
+                                       FontFamily="{DynamicResource TechFont}" FontSize="12" Foreground="{DynamicResource Muted}" Margin="0,0,8,0" Visibility="{DynamicResource StampVisibility}"/>
+                            <Border x:Name="SourceIndicator" Width="5" Height="5" Background="{DynamicResource Muted}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="SourceName" Text="{Binding JournalSource}" FontFamily="{DynamicResource TechFont}"
+                                       FontSize="13" FontWeight="Bold" Foreground="{DynamicResource Phosphor}" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="EntryMarker" Text="  &gt;  " FontFamily="{DynamicResource TechFont}" Foreground="{DynamicResource Warning}" FontSize="13" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="EntryHeading" Text="{Binding Heading}" ToolTip="{Binding FullHeading}" TextTrimming="CharacterEllipsis"
+                                       FontFamily="{DynamicResource TechFont}" Foreground="{DynamicResource Ink}" FontSize="13" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <local:ConversationMessageBody x:Name="Body" FontFamily="{DynamicResource TranscriptFont}" FontSize="{DynamicResource TranscriptSize}" BodyText="{Binding BodyText}"
+                                                       OpenLocalFile="{Binding OpenLocalFile}" RevealLocalFile="{Binding RevealLocalFile}"
+                                                       ResolveImage="{Binding ResolveImage}"
+                                                       Format="{Binding BodyFormat}" Margin="0,4,0,0"
+                                                       Visibility="{Binding HasBody, Converter={StaticResource VisibleWhenTrue}}">
+                            <local:ConversationMessageBody.ContextMenu>
+                                <ContextMenu Opened="MessageMenu_Opened">
+                                    <MenuItem Header="Copy" Command="ApplicationCommands.Copy"
+                                              CommandTarget="{Binding PlacementTarget, RelativeSource={RelativeSource AncestorType=ContextMenu}}"/>
+                                    <MenuItem Header="Add selection to handoff inbox…" Click="HandoffSelection_Click"/>
+                                    <MenuItem Header="Show attachment in File Explorer" Click="RevealSelectedAttachment_Click"
+                                              Visibility="Collapsed"/>
+                                    <MenuItem Header="Edit as new draft…" Click="EditAsNew_Click" Visibility="Collapsed"/>
+                                </ContextMenu>
+                            </local:ConversationMessageBody.ContextMenu>
+                        </local:ConversationMessageBody>
+                        <ItemsControl ItemsSource="{Binding Cards}" HorizontalContentAlignment="Stretch">
+                            <ItemsControl.Style>
+                                <Style TargetType="ItemsControl">
+                                    <Style.Triggers>
+                                        <Trigger Property="HasItems" Value="False"><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ItemsControl.Style>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource Recessed}" BorderBrush="{DynamicResource FrameLine}"
+                                            BorderThickness="1" Padding="8,6" Margin="0,5,0,1">
+                                        <StackPanel>
+                                            <TextBlock FontFamily="{DynamicResource TechFont}" FontSize="11" Foreground="{DynamicResource Accent}"
+                                                       Text="{Binding Category, StringFormat='PROPOSAL  /  {0}'}" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{Binding Widget.Title}" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,3,0,2"/>
+                                            <TextBlock Text="{Binding Summary}" ToolTip="{Binding Summary}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                                       MaxHeight="64" Foreground="{DynamicResource Muted}"/>
+                                            <WrapPanel Margin="0,5,0,0">
+                                                <Button Content="{Binding ReviewLabel}" Click="ReviewCard_Click" ToolTip="{Binding Label}"
+                                                        Style="{StaticResource QuietButton}" AutomationProperties.Name="{Binding Label}"/>
+                                                <Button Content="Pin" Click="PinCard_Click" ToolTip="Pin in this chat’s inspector" Style="{StaticResource QuietButton}"/>
+                                            </WrapPanel>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <Button Click="OpenImagePreview_Click" PreviewMouseRightButtonUp="RevealImagePreview_RightClick"
+                                Style="{StaticResource QuietButton}" Padding="0" HorizontalAlignment="Left" Margin="0,6,0,4"
+                                AutomationProperties.Name="Open image preview" ToolTip="Open image. Right-click to show it in File Explorer."
+                                Visibility="{Binding HasPreviewImage, Converter={StaticResource VisibleWhenTrue}}">
+                            <Image Source="{Binding PreviewImage}" MaxWidth="240" MaxHeight="160" Stretch="Uniform"/>
+                        </Button>
+                        <WrapPanel>
+                        <Button Content="{Binding ToggleLabel}" Click="ToggleRow_Click" Style="{StaticResource QuietButton}"
+                                IsEnabled="{Binding CanToggleMode}" Margin="-5,2,0,-3"
+                                HorizontalAlignment="Left" MinHeight="25" Padding="5,1"
+                                Visibility="{Binding HasToggle, Converter={StaticResource VisibleWhenTrue}}"/>
+                        </WrapPanel>
+                        <TextBlock Text="{Binding LoadError}" TextWrapping="Wrap" Foreground="{StaticResource Danger}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding LoadError}" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+                <Border Background="{DynamicResource Recessed}" BorderBrush="{DynamicResource Line}"
+                        BorderThickness="0,0,0,1" ClipToBounds="True"
+                        Visibility="{Binding HasChanges, Converter={StaticResource VisibleWhenTrue}}">
+                    <StackPanel>
+                        <Border Background="{DynamicResource Recessed}" BorderBrush="{DynamicResource Line}"
+                                BorderThickness="0,0,0,1" Padding="12,7">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="View changes" Click="ViewChanges_Click"
+                                        Style="{StaticResource QuietButton}"
+                                        MinHeight="29" Padding="9,3" VerticalAlignment="Center"/>
+                                <Button DockPanel.Dock="Right" Content="Undo…" Click="UndoChange_Click" Margin="4,0"
+                                        Style="{StaticResource QuietButton}" MinHeight="29" Padding="7,3" VerticalAlignment="Center"
+                                        ToolTip="Preview reversing this file’s recorded edit"
+                                        Visibility="{Binding HasSingleUndo, Converter={StaticResource VisibleWhenTrue}}"/>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding SourceLabel}" Style="{StaticResource ActivitySourceLabel}" Margin="0,0,0,3"/>
+                                    <TextBlock Text="{Binding Heading}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"
+                                               FontFamily="{DynamicResource TechFont}" FontSize="11"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,3,0,0" TextElement.FontFamily="{DynamicResource TechFont}">
+                                        <TextBlock Text="{Binding TotalAdded}" Foreground="{StaticResource Success}"/>
+                                        <TextBlock Text="{Binding TotalRemoved}" Foreground="{StaticResource Danger}" Margin="6,0,0,0"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <ItemsControl ItemsSource="{Binding VisibleFiles}" Margin="6,3">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Click="OpenChangedFile_Click" ToolTip="{Binding Path}" Style="{StaticResource QuietButton}"
+                                                    HorizontalContentAlignment="Stretch" MinHeight="29" Padding="5,3">
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding RemoveLabel}" Foreground="{StaticResource Danger}"
+                                                               FontFamily="Consolas" Margin="6,0,0,0"/>
+                                                    <TextBlock DockPanel.Dock="Right" Text="{Binding AddLabel}" Foreground="{StaticResource Success}"
+                                                               FontFamily="Consolas" Margin="6,0,0,0"/>
+                                                    <TextBlock TextTrimming="CharacterEllipsis"><Run Text="{Binding DirectoryLabel, Mode=OneWay}" Foreground="{DynamicResource Muted}"/><Run Text="{Binding FileLabel, Mode=OneWay}" FontWeight="SemiBold"/></TextBlock>
+                                                </DockPanel>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Content="{Binding MoreFilesLabel}" Click="MoreFiles_Click" Style="{StaticResource QuietButton}"
+                                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" MinHeight="28"
+                                        Padding="10,3" Margin="3,0,3,3"
+                                        Visibility="{Binding HasMoreFiles, Converter={StaticResource VisibleWhenTrue}}"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Heading}" Value="You"><Setter TargetName="EntryHeading" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                <DataTrigger Binding="{Binding Heading}" Value="Codex"><Setter TargetName="EntryHeading" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                <DataTrigger Binding="{Binding Role}" Value="User">
+                    <Setter TargetName="EntryHeading" Property="Foreground" Value="{DynamicResource Accent}"/>
+                    <Setter TargetName="SourceName" Property="Foreground" Value="{DynamicResource Accent}"/>
+                    <Setter TargetName="SourceIndicator" Property="Background" Value="{DynamicResource Accent}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Role}" Value="Activity">
+                    <Setter TargetName="Card" Property="Padding" Value="4,3"/>
+                    <Setter TargetName="Card" Property="Background" Value="{DynamicResource Recessed}"/>
+                    <Setter TargetName="EntryHeading" Property="Foreground" Value="{DynamicResource Muted}"/>
+                    <Setter TargetName="EntryMarker" Property="Foreground" Value="{DynamicResource Muted}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsLive}" Value="True">
+                    <Setter TargetName="EntryHeading" Property="Foreground" Value="{DynamicResource Accent}"/>
+                    <Setter TargetName="SourceIndicator" Property="Background" Value="{DynamicResource Accent}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsError}" Value="True">
+                    <Setter TargetName="EntryHeading" Property="Foreground" Value="{StaticResource Danger}"/>
+                    <Setter TargetName="EntryMarker" Property="Foreground" Value="{StaticResource Danger}"/>
+                    <Setter TargetName="SourceName" Property="Foreground" Value="{StaticResource Danger}"/>
+                    <Setter TargetName="SourceIndicator" Property="Background" Value="{StaticResource Danger}"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding HasChanges}" Value="True">
+                    <Setter TargetName="Card" Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
+    <Grid>
+        <Border Background="{DynamicResource CoordinateGrid}" IsHitTestVisible="False">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Visibility" Value="{Binding Visibility, ElementName=EmptyState}"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Source={x:Static SystemParameters.HighContrast}}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
+            <Grid Margin="8">
+                <Path Data="M0,10 V0 H10" Stroke="{DynamicResource Line}" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                <Path Data="M0,0 H10 V10" Stroke="{DynamicResource Line}" HorizontalAlignment="Right" VerticalAlignment="Top"/>
+                <Path Data="M0,0 V10 H10" Stroke="{DynamicResource Line}" HorizontalAlignment="Left" VerticalAlignment="Bottom"/>
+                <Path Data="M0,10 H10 V0" Stroke="{DynamicResource Line}" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+            </Grid>
+        </Border>
+        <ScrollViewer x:Name="TranscriptScroll" Padding="0,0,0,4" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled" ScrollChanged="Transcript_ScrollChanged"
+                      AutomationProperties.Name="Conversation transcript">
+            <StackPanel>
+                <Button x:Name="EarlierMessages" Content="Earlier messages" Style="{StaticResource QuietButton}"
+                        Click="EarlierMessages_Click" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,0,0,10"/>
+                <ItemsControl x:Name="Transcript" ItemTemplate="{StaticResource ConversationRow}"/>
+                <Button x:Name="LaterMessages" Content="Later messages" Style="{StaticResource QuietButton}"
+                        Click="LaterMessages_Click" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,0,0,10"/>
+            </StackPanel>
+        </ScrollViewer>
+        <Border Background="{DynamicResource Recessed}" Padding="13,7" IsHitTestVisible="False"
+                Visibility="{Binding Visibility, ElementName=EmptyState}" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <TextBlock x:Name="EmptyState" Text="No messages yet" FontSize="14" Foreground="{DynamicResource Muted}"/>
+        </Border>
+        <Button x:Name="LatestButton" Content="Jump to latest" Style="{StaticResource QuietButton}"
+                Click="Latest_Click" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                Background="{DynamicResource Raised}" Margin="0,0,0,9" Visibility="Collapsed"/>
+    </Grid>
+</UserControl>
+
