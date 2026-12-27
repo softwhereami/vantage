@@ -72,18 +72,23 @@
                 </Grid.RowDefinitions>
                 <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Background="{DynamicResource Panel}">
                 <DockPanel Margin="9,6" LastChildFill="True">
-                    <Button DockPanel.Dock="Right" Content="Reset view" Click="ResetGraph" Margin="6,0,0,0"/>
-                    <Button DockPanel.Dock="Right" x:Name="RenameButton" Content="Rename…" Click="RenameSelected"
-                            Margin="6,0,0,0" ToolTip="Rename the selected Vault item (F2 in Explorer)"/>
+                    <WrapPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
+                        <Button x:Name="OrbitButton" Content="Pause orbits" Click="ToggleOrbits" Margin="0,0,6,0"
+                                IsEnabled="{DynamicResource {x:Static SystemParameters.ClientAreaAnimationKey}}"
+                                ToolTip="Motion also pauses while the pointer is over the map."/>
+                        <Button Content="Reset view" Click="ResetGraph" Margin="0,0,6,0"/>
+                        <Button x:Name="RenameButton" Content="Rename…" Click="RenameSelected"
+                                ToolTip="Rename the selected Vault item (F2 in Explorer)"/>
+                    </WrapPanel>
                     <StackPanel>
-                        <TextBlock Text="RELATIONSHIPS" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Accent}"/>
+                        <TextBlock Text="VAULT ORBITS" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Accent}"/>
                         <TextBlock x:Name="BranchPath" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                    FontFamily="Consolas" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
                     </StackPanel>
                 </DockPanel>
                 </Border>
                 <local:VaultGraphView Grid.Row="1" x:Name="Graph" AutomationProperties.Name="Vault hierarchy graph"
-                                      AutomationProperties.HelpText="Right-drag or use arrow keys to orbit the floor grid. Use plus and minus to zoom or Home to reset. Use the explorer to select nodes."/>
+                                      AutomationProperties.HelpText="Branches orbit the Vault. Children orbit their parent. Right-drag or use arrow keys to rotate. Use plus and minus to zoom or Home to reset. Use the explorer to select nodes."/>
                 <StackPanel Grid.Row="2" Margin="6,5">
                     <UniformGrid Rows="1" TextElement.FontFamily="{DynamicResource TechFont}" ToolTip="Files under the 01_RAW, 02_WIKI and 03_VAULT folders in the loaded graph.">
                         <Border BorderBrush="{DynamicResource FrameLine}" BorderThickness="1" Padding="3,5">

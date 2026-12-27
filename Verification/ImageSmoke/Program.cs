@@ -70,6 +70,7 @@ internal static class Program
             Check(opened == "generated fixture.png" && revealed == opened, "Open and Explorer actions resolve the same decoded path");
             VerifyVault(app, path);
             VerifyVaultMergeReview();
+            VerifyOrbits();
             VerifyLargeGraph();
         }
         finally
@@ -77,6 +78,25 @@ internal static class Program
             window.Close();
             File.Delete(path);
         }
+    }
+
+    private static void VerifyOrbits()
+    {
+        var graph = new VaultGraphView();
+        graph.SetGraph([VaultWorkspace.Root, new("A/B/n.md", "n", false), new("A/B", "B", true), new("A", "A", true)]);
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var positions = (Dictionary<string, System.Numerics.Vector3>)typeof(VaultGraphView)
+            .GetField("positions", flags)!.GetValue(graph)!;
+        var planet = positions["A"];
+        var moon = positions["A/B"] - planet;
+        var note = positions["A/B/n.md"] - positions["A/B"];
+        typeof(VaultGraphView).GetMethod("PositionAt", flags)!.Invoke(graph, [10d]);
+        Check(positions[""] == System.Numerics.Vector3.Zero && planet != positions["A"] &&
+            Math.Abs(positions["A"].Length() - planet.Length()) < .001, "Branch moves around a fixed Vault sun");
+        var moved = positions["A/B"] - positions["A"];
+        Check(moon != moved && Math.Abs(moved.Length() - moon.Length()) < .001 &&
+            Math.Abs((positions["A/B/n.md"] - positions["A/B"]).Length() - note.Length()) < .001,
+            "Nested folders and notes stay on their own parent rings");
     }
 
     private static void VerifyLargeGraph()
