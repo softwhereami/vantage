@@ -36,6 +36,18 @@ public partial class MainWindow
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return false; }
     }
 
+    private static async Task<bool> VideoUnchangedAsync(VideoFocusSelection video)
+    {
+        if (!VideoUnchanged(video) || string.IsNullOrWhiteSpace(video.ContentHash)) return false;
+        try
+        {
+            var hash = await Task.Run(() => VideoFocusSelection.Fingerprint(video.Path, video.Length, video.LastWriteUtc));
+            return VideoUnchanged(video) && string.Equals(hash, video.ContentHash, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        { return false; }
+    }
+
     private VideoFocusWindow NewVideoFocusWindow(string chat, string path, VideoFocusSelection? previous) =>
         new(OwnedWindows.OfType<Window>().FirstOrDefault(w => w.IsActive) ?? this, path, previous,
             (name, image) => _viewModel.SelectedSession?.Id == chat && SaveComposerImage(chat, name, image));

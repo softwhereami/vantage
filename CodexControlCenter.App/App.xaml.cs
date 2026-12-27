@@ -30,8 +30,21 @@ public partial class App : Application
         base.OnStartup(e);
         if (e.Args.Contains("--account-2", StringComparer.OrdinalIgnoreCase))
         {
-            try { CodexPaths.UseSecondaryProfile(); }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+            try
+            {
+                // A direct --account-2 launch starts the isolated process before any
+                // UI, terminals or Codex sessions are created.
+                if(!CodexPaths.UseSecondaryProfile())
+                {
+                    var info=new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!) {UseShellExecute=false};
+                    CodexPaths.ConfigureOtherAccount(info);
+                    if(e.Args.Contains("--start-minimized"))info.ArgumentList.Add("--start-minimized");
+                    using var child=System.Diagnostics.Process.Start(info);
+                    Shutdown();
+                    return;
+                }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException or System.ComponentModel.Win32Exception)
             {
                 MessageBox.Show("Could not open Account 2. " + error.Message, "Vantage");
                 Shutdown();

@@ -32,7 +32,8 @@ internal sealed class VideoFocusWindow : Window
     private int pixelWidth, pixelHeight;
     private readonly TextBox fps = new() { Width = 64, ToolTip = "Enter the source frame rate. Seeking is approximate for variable-rate video." };
     private readonly System.IO.FileInfo original;
-    private bool updating, playing, capturing;
+    private string? originalHash;
+    private bool updating, playing, capturing, saving;
     internal VideoFocusSelection? Result { get; private set; }
 
     internal VideoFocusWindow(Window owner, string path, VideoFocusSelection? previous, Func<string, BitmapSource, bool> attachFrame)
@@ -108,8 +109,25 @@ internal sealed class VideoFocusWindow : Window
         media.MediaFailed += (_, _) => { status.Text = "Windows could not open this video or its codec. No reference was saved."; save.IsEnabled = false; };
         position.ValueChanged += (_, _) => { if (!updating) Seek(position.Value); };
         timer.Tick += (_, _) => { if (playing && duration > 0) UpdatePosition(); };
-        save.Click += (_, _) => Save();
-        Loaded += (_, _) => { media.Source = new Uri(path); media.Play(); timer.Start(); };
+        save.Click += async (_, _) => await SaveAsync();
+        Loaded += async (_, _) =>
+        {
+            try
+            {
+                status.Text = "Checking video…";
+                if (!MainWindow.IsSafeLocalFile(path) || !original.Exists ||
+                    previous is not null && (original.Length != previous.Length || original.LastWriteTimeUtc != previous.LastWriteUtc))
+                    throw new System.IO.IOException("The video changed or is unavailable. Attach it again.");
+                var hash = await Task.Run(() => VideoFocusSelection.Fingerprint(path, original.Length, original.LastWriteTimeUtc));
+                if (!IsVisible) return;
+                if (previous?.ContentHash is { } prior && !string.Equals(hash, prior, StringComparison.OrdinalIgnoreCase))
+                    throw new System.IO.IOException("The video changed or is unavailable. Attach it again.");
+                originalHash = hash;
+                media.Source = new Uri(path); media.Play(); timer.Start();
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or ArgumentException)
+            { if (IsVisible) status.Text = ex.Message; }
+        };
         Closed += (_, _) => { timer.Stop(); media.Close(); };
     }
 
@@ -199,27 +217,37 @@ internal sealed class VideoFocusWindow : Window
     private void UpdateStatus() => status.Text = duration <= 0 ? "Opening video…" :
         $"{boxes.Length} static boxes · Range {from:0.###}–{to:0.###} s of {duration:0.###} s. The video is not transmitted. A still must be attached separately and reviewed.";
 
-    private void Save()
+    private async Task<bool> OriginalUnchangedAsync()
     {
+        if (originalHash is null || !MainWindow.IsSafeLocalFile(path)) return false;
+        var hash = await Task.Run(() => VideoFocusSelection.Fingerprint(path, original.Length, original.LastWriteTimeUtc));
+        return string.Equals(hash, originalHash, StringComparison.OrdinalIgnoreCase) && MainWindow.IsSafeLocalFile(path);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (saving || capturing) return;
+        saving = true;
+        save.IsEnabled = false;
         try
         {
-            var file = new System.IO.FileInfo(path);
-            if (!MainWindow.IsSafeLocalFile(path) || !file.Exists ||
-                original.Length != file.Length || original.LastWriteTimeUtc != file.LastWriteTimeUtc ||
-                previous is not null && (file.Length != previous.Length || file.LastWriteTimeUtc != previous.LastWriteUtc))
+            status.Text = "Checking video…";
+            if (!await OriginalUnchangedAsync())
                 throw new System.IO.IOException("The video changed or is unavailable. Attach it again.");
-            var selection = new VideoFocusSelection(path, file.Length, file.LastWriteTimeUtc, duration, from, to, note.Text, pixelWidth, pixelHeight, boxes);
+            if (!IsVisible) return;
+            var selection = new VideoFocusSelection(path, original.Length, original.LastWriteTimeUtc, duration, from, to, note.Text, pixelWidth, pixelHeight, boxes, originalHash);
             _ = selection.Describe();
             Result = selection;
             DialogResult = true;
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or ArgumentException)
         { status.Text = ex.Message; }
+        finally { saving = false; if (IsVisible) save.IsEnabled = true; }
     }
 
     private async Task CaptureFrameAsync(bool editBoxes)
     {
-        if (capturing || duration <= 0 || !MainWindow.IsSafeLocalFile(path)) return;
+        if (capturing || saving || duration <= 0 || !MainWindow.IsSafeLocalFile(path)) return;
         media.Pause(); playing = false;
         capturing = true;
         var requested = media.Position;
@@ -250,8 +278,7 @@ internal sealed class VideoFocusWindow : Window
             if (!Enumerable.Range(0, w * h).Any(i => pixels[i * 4 + 3] > 0 &&
                 (pixels[i * 4] > 4 || pixels[i * 4 + 1] > 4 || pixels[i * 4 + 2] > 4)))
             { status.Text = "The video renderer returned a blank frame. Try another time or codec."; return; }
-            var currentFile = new System.IO.FileInfo(path);
-            if (!currentFile.Exists || original.Length != currentFile.Length || original.LastWriteTimeUtc != currentFile.LastWriteTimeUtc)
+            if (!await OriginalUnchangedAsync() || !IsVisible)
             { status.Text = "Video changed during review. Attach it again."; return; }
             bitmap.Freeze();
             if (editBoxes)
@@ -270,9 +297,7 @@ internal sealed class VideoFocusWindow : Window
             var check = new ImageFocusWindow(this, "Review captured still", bitmap);
             check.ShowDialog();
             if (!WorkbenchDialogChrome.Confirm(this, "Attach captured still", "Attach the displayed still as an image? Verify it shows the intended moment. Video seeking may be approximate.", "Attach still")) return;
-            currentFile.Refresh();
-            if (!MainWindow.IsSafeLocalFile(path) || !currentFile.Exists || original.Length != currentFile.Length ||
-                original.LastWriteTimeUtc != currentFile.LastWriteTimeUtc)
+            if (!await OriginalUnchangedAsync() || !IsVisible)
             { status.Text = "Video changed during review. Attach it again."; return; }
             status.Text = attachFrame($"{System.IO.Path.GetFileName(path)} near {requested.TotalSeconds:0.###} s.png", bitmap)
                 ? "Still attached as an image. Open its thumbnail to add spatial focus regions."

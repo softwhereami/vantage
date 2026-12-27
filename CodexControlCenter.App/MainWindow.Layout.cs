@@ -13,7 +13,9 @@ public partial class MainWindow
 {
     internal record LayoutState(double Navigation, double Inspector, double Bottom, bool FilesOnly, string? Selected,
         string? InspectorSelection, string? BottomSelection, string[] OpenTabs,
-        Dictionary<string, string> Docks, string[] Pinned, bool SystemVisible = false);
+        Dictionary<string, string> Docks, string[] Pinned, bool SystemVisible = false,
+        Dictionary<string,WindowPlacement>? Floating = null);
+    internal record WindowPlacement(double Left,double Top,double Width,double Height);
     private record SavedLayouts(string Startup, Dictionary<string, LayoutState> Layouts);
     private readonly Dictionary<string, TabItem> _modules = new(StringComparer.Ordinal);
     private readonly Dictionary<TabItem, string> _moduleNames = [];
@@ -22,6 +24,7 @@ public partial class MainWindow
     private readonly HashSet<TabItem> _pinnedModules = [];
     private readonly Stack<TabItem> _closedModules = [];
     private readonly Dictionary<TabItem, Window> _detached = [];
+    private readonly Dictionary<TabItem,TabControl> _returnDock = [];
     private TabItem? _dragModule;
     private Point _dragOrigin;
     private double _navigationWidth = 236;
@@ -387,10 +390,17 @@ public partial class MainWindow
     private LayoutState CaptureLayout() => new(ExplorerColumn.Width.Value, UsageColumn.Width.Value, BottomDockRow.Height.Value,
         FileNavigation.Visibility == Visibility.Visible,
         SelectedKey(CenterTabs), SelectedKey(InspectorTabs), SelectedKey(BottomTabs),
-        new[] { CenterTabs, InspectorTabs, BottomTabs }.SelectMany(x => x.Items.OfType<TabItem>())
+        new[] { CenterTabs, InspectorTabs, BottomTabs }.SelectMany(x => x.Items.OfType<TabItem>()).Concat(_detached.Keys)
             .Where(x => x.Visibility == Visibility.Visible && _moduleNames.ContainsKey(x)).Select(x => _moduleNames[x]).ToArray(),
-        _modules.ToDictionary(x => x.Key, x => OwnerDock(x.Value) == InspectorTabs ? "right" : OwnerDock(x.Value) == BottomTabs ? "bottom" : "center"),
-        _pinnedModules.Select(x => _moduleNames[x]).ToArray(), SystemPanel.Visibility == Visibility.Visible);
+        _modules.ToDictionary(x => x.Key, x => (_returnDock.GetValueOrDefault(x.Value) ?? OwnerDock(x.Value)) == InspectorTabs
+            ? "right" : (_returnDock.GetValueOrDefault(x.Value) ?? OwnerDock(x.Value)) == BottomTabs ? "bottom" : "center"),
+        _pinnedModules.Select(x => _moduleNames[x]).ToArray(), SystemPanel.Visibility == Visibility.Visible,
+        _detached.Where(x=>_moduleNames.ContainsKey(x.Key) && x.Value.IsLoaded && !x.Value.RestoreBounds.IsEmpty)
+            .ToDictionary(x=>_moduleNames[x.Key],x=>
+            {
+                var b=x.Value.RestoreBounds;
+                return new WindowPlacement(b.Left,b.Top,b.Width,b.Height);
+            }));
 
     private string? SelectedKey(TabControl dock) =>
         dock.SelectedItem is TabItem tab ? _moduleNames.GetValueOrDefault(tab) : null;
@@ -463,6 +473,7 @@ public partial class MainWindow
     private void ApplyLayout(LayoutState layout)
     {
         if (layout.OpenTabs is null || layout.Docks is null || layout.Pinned is null) return;
+        foreach(var detached in _detached.Values.ToArray()) detached.Close();
         foreach (var (key, target) in layout.Docks)
         {
             if (!_modules.TryGetValue(key, out var tab) || _detached.ContainsKey(tab)) continue;
@@ -497,6 +508,33 @@ public partial class MainWindow
         if (UsageColumn.Width.Value > 0 && InspectorTabs.SelectedItem is TabItem active) EnsureModule(active);
         if (BottomDockRow.Height.Value > 0 && BottomTabs.SelectedItem is TabItem bottom) EnsureModule(bottom);
         if (CenterTabs.SelectedItem is TabItem workspace) EnsureModule(workspace);
+        if(layout.Floating is {Count:>0} floating)
+        {
+            void RestoreFloating()
+            {
+                foreach(var (key,position) in floating)
+                {
+                    if(!open.Contains(key) || !_modules.TryGetValue(key,out var tab) || tab==ConversationTab ||
+                        position==null || !double.IsFinite(position.Left) || !double.IsFinite(position.Top) ||
+                        !double.IsFinite(position.Width) || !double.IsFinite(position.Height))continue;
+                    EnsureModule(tab);
+                    DetachModule(tab);
+                    if(!_detached.TryGetValue(tab,out var child))continue;
+                    child.Width=Math.Clamp(position.Width,child.MinWidth,Math.Max(child.MinWidth,SystemParameters.VirtualScreenWidth));
+                    child.Height=Math.Clamp(position.Height,child.MinHeight,Math.Max(child.MinHeight,SystemParameters.VirtualScreenHeight));
+                    var corner=new Rect(position.Left,position.Top,150,34);
+                    if(System.Windows.Forms.Screen.AllScreens.Any(screen=>
+                    {
+                        var area=screen.WorkingArea;
+                        var dpi=VisualTreeHelper.GetDpi(this);
+                        return new Rect(area.Left/dpi.DpiScaleX,area.Top/dpi.DpiScaleY,area.Width/dpi.DpiScaleX,area.Height/dpi.DpiScaleY).Contains(corner);
+                    }))
+                    {child.Left=position.Left; child.Top=position.Top;}
+                }
+            }
+            if(IsLoaded)RestoreFloating();
+            else Dispatcher.InvokeAsync(()=>{if(IsVisible) RestoreFloating();},System.Windows.Threading.DispatcherPriority.Loaded);
+        }
     }
 
     private ContextMenu CreateTabMenu(TabItem tab)
@@ -581,10 +619,12 @@ public partial class MainWindow
             WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
         _detached.Add(tab, window);
+        _returnDock[tab]=previous;
         window.Closed += (_, _) =>
         {
             dock.Items.Remove(tab);
             _detached.Remove(tab);
+            _returnDock.Remove(tab);
             previous.Items.Insert(Math.Min(index, previous.Items.Count), tab);
         };
         window.Show();

@@ -10,9 +10,11 @@ public static partial class ReportedArtifacts
     {
         var results = new List<ReportedArtifact>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var item in events.Where(item => item.Kind == "AgentMessage").OrderByDescending(item => item.Timestamp))
+        foreach (var item in events.OrderByDescending(item => item.Timestamp))
         {
-            foreach (Match match in PathPattern().Matches(item.Detail))
+            var source = item.Kind == "AgentMessage" ? item.Detail : ProjectTaskEvidence.Output(item);
+            if (source is null) continue;
+            foreach (Match match in PathPattern().Matches(source))
             {
                 var reference = match.Groups["markdown"].Success ? match.Groups["markdown"].Value : match.Value;
                 var path = Uri.UnescapeDataString(reference);
@@ -22,7 +24,20 @@ public static partial class ReportedArtifacts
                 var withoutDrive = path.Length >= 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' &&
                     path[2] is '/' or '\\' ? path[2..] : path;
                 if (withoutDrive.Contains(':') || path.StartsWith("//") || path.StartsWith(@"\\") ||
-                    path.Any(char.IsControl) || !seen.Add(path.Replace('\\', '/'))) continue;
+                    path.Any(char.IsControl)) continue;
+                if (item.Kind is "Build" or "Test")
+                {
+                    try
+                    {
+                        if (!Path.IsPathFullyQualified(item.TestRun!.WorkingDirectory)) continue;
+                        path = Path.GetFullPath(path, item.TestRun.WorkingDirectory);
+                        var relative = Path.GetRelativePath(item.TestRun.WorkingDirectory,path);
+                        if (Path.IsPathRooted(relative) || relative == ".." ||
+                            relative.StartsWith(".." + Path.DirectorySeparatorChar,StringComparison.Ordinal)) continue;
+                    }
+                    catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException) { continue; }
+                }
+                if (!seen.Add(path.Replace('\\', '/'))) continue;
                 results.Add(new ReportedArtifact(path, item));
             }
         }

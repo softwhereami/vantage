@@ -5,7 +5,7 @@ namespace CodexControlCenter.Core;
 
 public sealed class EventStore(string databasePath, bool sessionOnly = false) : IDisposable
 {
-    private const int ImportRevision = 2;
+    private const int ImportRevision = 3;
     private readonly SemaphoreSlim _import = new(1, 1);
     private readonly string _connectionString = CreateConnectionString(databasePath, sessionOnly);
     private SqliteConnection? _keeper;
@@ -92,6 +92,9 @@ public sealed class EventStore(string databasePath, bool sessionOnly = false) : 
         schema.CommandText = "SELECT COUNT(*) FROM pragma_table_info('events') WHERE name='test_run'";
         if ((long)(await schema.ExecuteScalarAsync(cancellationToken))! == 0)
             await ExecuteAsync(connection, "ALTER TABLE events ADD COLUMN test_run TEXT;", cancellationToken);
+        schema.CommandText = "SELECT COUNT(*) FROM pragma_table_info('events') WHERE name='changed_paths'";
+        if ((long)(await schema.ExecuteScalarAsync(cancellationToken))! == 0)
+            await ExecuteAsync(connection, "ALTER TABLE events ADD COLUMN changed_paths TEXT;", cancellationToken);
     }
 
     public async Task<int> ImportAsync(SessionInfo session, RolloutReader reader,
@@ -162,10 +165,15 @@ public sealed class EventStore(string databasePath, bool sessionOnly = false) : 
                 command.Transaction = (SqliteTransaction)transaction;
                 command.CommandText = """
                     INSERT INTO events
-                    (event_id,session_id,kind,title,detail,timestamp,turn_id,source,test_run,exit_code)
-                    VALUES ($id,$session,$kind,$title,$detail,$time,$turn,$source,$testRun,$exitCode)
-                    ON CONFLICT(event_id) DO UPDATE SET title=excluded.title,detail=excluded.detail,test_run=excluded.test_run,exit_code=COALESCE(excluded.exit_code,events.exit_code)
-                    WHERE (excluded.kind='FileChange' AND events.kind='FileChange' AND length(excluded.detail)>length(events.detail))
+                    (event_id,session_id,kind,title,detail,timestamp,turn_id,source,test_run,exit_code,changed_paths)
+                    VALUES ($id,$session,$kind,$title,$detail,$time,$turn,$source,$testRun,$exitCode,$paths)
+                    ON CONFLICT(event_id) DO UPDATE SET title=excluded.title,
+                        detail=CASE WHEN excluded.kind='FileChange' AND length(events.detail)>length(excluded.detail)
+                            THEN events.detail ELSE excluded.detail END,
+                        changed_paths=COALESCE(excluded.changed_paths,events.changed_paths),
+                        test_run=excluded.test_run,exit_code=COALESCE(excluded.exit_code,events.exit_code)
+                    WHERE (excluded.kind='FileChange' AND events.kind='FileChange' AND
+                        (length(excluded.detail)>length(events.detail) OR events.changed_paths IS NULL AND excluded.changed_paths IS NOT NULL))
                     OR (excluded.kind='CommandExecution' AND events.kind='CommandExecution'
                         AND excluded.test_run IS NOT NULL AND events.test_run IS NULL)
                     """;
@@ -177,6 +185,7 @@ public sealed class EventStore(string databasePath, bool sessionOnly = false) : 
                 command.Parameters.AddWithValue("$time", activity.Timestamp.ToString("O"));
                 command.Parameters.AddWithValue("$turn", (object?)activity.TurnId ?? DBNull.Value);
                 command.Parameters.AddWithValue("$source", activity.Source);
+                command.Parameters.AddWithValue("$paths", (object?)activity.ChangedPaths ?? DBNull.Value);
                 command.Parameters.AddWithValue("$exitCode", (object?)activity.ExitCode ?? DBNull.Value);
                 command.Parameters.AddWithValue("$testRun", activity.TestRun is { } testRun ? JsonSerializer.Serialize(testRun) : DBNull.Value);
                 count += await command.ExecuteNonQueryAsync(cancellationToken);
@@ -271,7 +280,7 @@ public sealed class EventStore(string databasePath, bool sessionOnly = false) : 
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT event_id,session_id,kind,title,
-                CASE kind WHEN 'FileChange' THEN detail ELSE substr(detail,1,4096) END,timestamp,turn_id,source,test_run,exit_code
+                CASE kind WHEN 'FileChange' THEN detail ELSE substr(detail,1,4096) END,timestamp,turn_id,source,test_run,exit_code,changed_paths
             FROM events WHERE session_id IN (SELECT value FROM json_each($sessions))
             AND ($fileChangesOnly = 0 OR kind = 'FileChange')
             ORDER BY timestamp DESC, row_id DESC LIMIT $limit
@@ -293,7 +302,7 @@ public sealed class EventStore(string databasePath, bool sessionOnly = false) : 
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT event_id,session_id,kind,title,detail,timestamp,turn_id,source,test_run,exit_code
+            SELECT event_id,session_id,kind,title,detail,timestamp,turn_id,source,test_run,exit_code,changed_paths
             FROM events WHERE session_id IN (SELECT value FROM json_each($sessions))
             AND kind IN ('UserMessage','AgentMessage')
             ORDER BY timestamp DESC, row_id DESC LIMIT $limit
@@ -325,7 +334,7 @@ public sealed class EventStore(string databasePath, bool sessionOnly = false) : 
         await connection.OpenAsync(token);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT event_id,session_id,kind,title,detail,timestamp,turn_id,source,test_run,exit_code FROM events
+            SELECT event_id,session_id,kind,title,detail,timestamp,turn_id,source,test_run,exit_code,changed_paths FROM events
             WHERE event_id=$id AND session_id IN (SELECT value FROM json_each($sessions))
             """;
         command.Parameters.AddWithValue("$id", id);
@@ -343,7 +352,7 @@ public sealed class EventStore(string databasePath, bool sessionOnly = false) : 
         command.CommandText = "SELECT COALESCE(max(row_id),0) FROM events";
         var through = (long)(await command.ExecuteScalarAsync(cancellationToken) ?? 0L);
         command.CommandText = """
-            SELECT event_id,session_id,kind,title,detail,timestamp,turn_id,source,test_run,exit_code,row_id FROM events
+            SELECT event_id,session_id,kind,title,detail,timestamp,turn_id,source,test_run,exit_code,changed_paths,row_id FROM events
             WHERE session_id IN (SELECT value FROM json_each($sessions))
             AND row_id > $after AND row_id <= $through
             AND (kind IN ('FileChange','Test','Permission') OR
@@ -361,7 +370,7 @@ public sealed class EventStore(string databasePath, bool sessionOnly = false) : 
         {
             if (events.Count == 200) { more = true; break; }
             events.Add(ReadEvent(rows));
-            throughPage = rows.GetInt64(10);
+            throughPage = rows.GetInt64(11);
         }
         events.Reverse();
         return new(events, more ? throughPage : through, more);
@@ -374,8 +383,8 @@ public sealed class EventStore(string databasePath, bool sessionOnly = false) : 
         await using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT OR IGNORE INTO events
-            (event_id,session_id,kind,title,detail,timestamp,turn_id,source,test_run,exit_code)
-            VALUES ($id,$session,$kind,$title,$detail,$time,$turn,$source,$testRun,$exitCode)
+            (event_id,session_id,kind,title,detail,timestamp,turn_id,source,test_run,exit_code,changed_paths)
+            VALUES ($id,$session,$kind,$title,$detail,$time,$turn,$source,$testRun,$exitCode,$paths)
             """;
         command.Parameters.AddWithValue("$id", activity.Id);
         command.Parameters.AddWithValue("$session", activity.SessionId);
@@ -385,6 +394,7 @@ public sealed class EventStore(string databasePath, bool sessionOnly = false) : 
         command.Parameters.AddWithValue("$time", activity.Timestamp.ToString("O"));
         command.Parameters.AddWithValue("$turn", (object?)activity.TurnId ?? DBNull.Value);
         command.Parameters.AddWithValue("$source", activity.Source);
+        command.Parameters.AddWithValue("$paths", (object?)activity.ChangedPaths ?? DBNull.Value);
         command.Parameters.AddWithValue("$exitCode", (object?)activity.ExitCode ?? DBNull.Value);
         command.Parameters.AddWithValue("$testRun", activity.TestRun is { } testRun ? JsonSerializer.Serialize(testRun) : DBNull.Value);
         await command.ExecuteNonQueryAsync(cancellationToken);
@@ -400,7 +410,7 @@ public sealed class EventStore(string databasePath, bool sessionOnly = false) : 
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT event_id,session_id,kind,title,detail,timestamp,turn_id,source,test_run,exit_code
+            SELECT event_id,session_id,kind,title,detail,timestamp,turn_id,source,test_run,exit_code,changed_paths
             FROM events WHERE session_id IN (SELECT value FROM json_each($sessions)) ORDER BY timestamp,row_id
             """;
         command.Parameters.AddWithValue("$sessions", System.Text.Json.JsonSerializer.Serialize(sessionIds));
@@ -434,7 +444,7 @@ public sealed class EventStore(string databasePath, bool sessionOnly = false) : 
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT e.event_id,e.session_id,e.kind,e.title,substr(e.detail,1,4096),e.timestamp,e.turn_id,e.source,e.test_run,e.exit_code
+            SELECT e.event_id,e.session_id,e.kind,e.title,substr(e.detail,1,4096),e.timestamp,e.turn_id,e.source,e.test_run,e.exit_code,e.changed_paths
             FROM event_bookmarks b JOIN events e ON e.event_id=b.event_id AND e.session_id=b.session_id
             WHERE b.session_id IN (SELECT value FROM json_each($sessions)) ORDER BY e.timestamp DESC
             """;
@@ -464,7 +474,7 @@ public sealed class EventStore(string databasePath, bool sessionOnly = false) : 
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT event_id,session_id,kind,title,substr(detail,1,4096),timestamp,turn_id,source,test_run,exit_code
+            SELECT event_id,session_id,kind,title,substr(detail,1,4096),timestamp,turn_id,source,test_run,exit_code,changed_paths
             FROM events WHERE session_id IN (SELECT value FROM json_each($sessions))
               AND event_id IN (SELECT value FROM json_each($ids)) ORDER BY timestamp DESC
             """;
@@ -502,7 +512,7 @@ public sealed class EventStore(string databasePath, bool sessionOnly = false) : 
         await using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT e.event_id,e.session_id,e.kind,e.title,substr(e.detail,1,4096),
-                   e.timestamp,e.turn_id,e.source,e.test_run,e.exit_code
+                   e.timestamp,e.turn_id,e.source,e.test_run,e.exit_code,e.changed_paths
             FROM events_fts f JOIN events e ON e.row_id=f.rowid
             WHERE events_fts MATCH $query ORDER BY e.timestamp DESC LIMIT $limit
             """;
@@ -518,7 +528,8 @@ public sealed class EventStore(string databasePath, bool sessionOnly = false) : 
         row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3),
         row.GetString(4), DateTimeOffset.Parse(row.GetString(5)),
         row.IsDBNull(6) ? null : row.GetString(6), row.GetString(7))
-        { ExitCode = row.IsDBNull(9) ? null : row.GetInt64(9), TestRun = row.IsDBNull(8) ? null : JsonSerializer.Deserialize<RecordedTestRun>(row.GetString(8)) };
+        { ChangedPaths = row.IsDBNull(10) ? null : row.GetString(10),
+          ExitCode = row.IsDBNull(9) ? null : row.GetInt64(9), TestRun = row.IsDBNull(8) ? null : JsonSerializer.Deserialize<RecordedTestRun>(row.GetString(8)) };
 
     private static async Task ExecuteAsync(SqliteConnection connection, string sql,
         CancellationToken cancellationToken)

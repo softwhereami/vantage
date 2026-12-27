@@ -25,6 +25,9 @@ public sealed record ActivityEvent(
     string? TurnId,
     string Source = "Codex session record")
 {
+    // Newline-separated paths from structured file changes, independent of truncated diff text.
+    // Null identifies legacy records without a path list.
+    internal string? ChangedPaths { get; init; }
     public RecordedTestRun? TestRun { get; init; }
     public TimeSpan? ObservedDuration { get; init; }
     public long? ExitCode { get; init; }

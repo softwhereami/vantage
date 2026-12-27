@@ -57,6 +57,10 @@ public partial class MainWindow
 
     private void OnQuestionDisconnected() => Dispatcher.BeginInvoke(RemoveResolvedApprovals);
 
+    private bool IsSelectedQuestion(PendingQuestion question) =>
+        _viewModel.OwnsSelectedConnection(question.Connection) &&
+        (_viewModel.IsThreadInSelectedChat(question.Form.ThreadId) || _viewModel.IsSelectedAgent(question.Form.ThreadId));
+
     private void UpdateQuestions()
     {
         foreach (var stale in _questions.Where(q => !q.Connection.IsApprovalPending(q.Request)).ToArray())
@@ -76,8 +80,15 @@ public partial class MainWindow
         RequestInbox.Content = $"[ PENDING {count} ]";
         RequestInbox.Visibility = ShowIf(count > 0);
         RequestScroll.MaxHeight = Math.Clamp(ActualHeight * .31, 146, 300);
-        var pending = _questions.Where(q => _viewModel.OwnsSelectedConnection(q.Connection) &&
-            (_viewModel.IsThreadInSelectedChat(q.Form.ThreadId) || _viewModel.IsSelectedAgent(q.Form.ThreadId))).ToArray();
+        var pending = _questions.Where(IsSelectedQuestion).ToArray();
+        // Losing a verified parent chain invalidates the review, including
+        // private answers. Returning to a different chat is just navigation.
+        foreach (var question in _questions.Where(q => _viewModel.OwnsSelectedConnection(q.Connection) && !pending.Contains(q)))
+        {
+            if (ReferenceEquals(question, _visibleQuestion)) _visibleQuestion = null;
+            question.Answers.Clear();
+            question.Page = 0;
+        }
         _viewModel.UpdateAgentDecisions(pending.Select(q => q.Form.ThreadId),
             PendingApprovalsForSelectedChat().Select(a => a.ThreadId!).Distinct());
         var current = QuestionList.SelectedItem as PendingQuestion;
@@ -186,8 +197,8 @@ public partial class MainWindow
 
     private async void QuestionNext_Click(object sender, RoutedEventArgs e)
     {
-        if (_visibleQuestion is not { Sending: false } state || !_viewModel.OwnsSelectedConnection(state.Connection)) return;
-        if (!state.Connection.IsApprovalPending(state.Request)) { UpdateQuestions(); return; }
+        if (_visibleQuestion is not { Sending: false } state) return;
+        if (!IsSelectedQuestion(state) || !state.Connection.IsApprovalPending(state.Request)) { UpdateQuestions(); return; }
         SaveQuestionAnswer();
         if (state.Page < state.Form.Questions.Count)
         {

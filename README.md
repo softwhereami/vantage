@@ -2,9 +2,24 @@
 
 A Windows desktop app for inspecting local Codex sessions and explicitly controlling a selected session. Open **Vantage** from the Start menu. Minimized startup at Windows sign-in is opt-in. Use the tray menu to restore or exit.
 
-[Download Vantage 0.6.18 for Windows x64](https://github.com/softwhereami/vantage/releases/tag/v0.6.18)
+[Download Vantage 0.6.20 for Windows x64](https://github.com/softwhereami/vantage/releases/tag/v0.6.20)
 
 Extract the portable ZIP, exit any previous tray instance and open **CodexControlCenter.App.exe**. This preview is unsigned. Install the Microsoft Edge WebView2 Runtime for the embedded editor, terminal and browser. See [the checklist](ROADMAP.md) for verification and limitations.
+
+## Vantage 0.6.20 · preview
+
+- **PANES → Party · host or join** starts offline. On the host PC choose a private LAN or VPN IPv4 address, confirm hosting and send the one-use invite privately. The default 127.0.0.1 is for the same PC. The guest pastes the code and confirms **Join** within five minutes. Use the same build on both PCs. Both sides can chat. For reading, the recipient checks **Accept shared reading** and the sender uses **Review & share text**. Each direction is independent. **Revoke reading** clears the remote reading view. Copies already made cannot be recalled. **Leave** ends the connection. The build comparison uses reported versions and hashes. Only connect to people you trust.
+- **PANES → Connect account panes** in both account windows, then **Connect** and **Share current chat** for each conversation you choose. In the receiving window choose **Refresh**, a conversation and **Show in pane**. Up to three shared conversations expose recent text and status to local processes running under your Windows user. Disconnect to revoke sharing. A prompt queued for another account requires review there.
+- **QUEUE** stores protected per-chat prompts. Edit, reorder or append to the current draft before sending. **Ctrl+K → Jimmy** prepares a task from your draft or selected context. Copy it into ChatGPT Dot, paste the reply with its task ID and review the queued text. The ID matches tasks only. It cannot authenticate the sender.
+- Restore detached tools with a saved layout. Review browser clicks or scrolling for one target at a time. Use **Recover tab** to recreate a browser view. Unsaved page state may be lost.
+- Choose an unfinished goal or task in **Carry-over** to add its current status to the notes. Check staged agent assignments against local task prerequisites. Inspect reported output paths and stale results after project commands. Review Vault merges in batches. Vantage checks the video content again when reviewing a selection.
+- See [offline signed updates](SIGNED-UPDATES.md) for the verification and rollback workflow. This preview is unsigned. Updating from 0.6.19 requires a manual installation.
+
+## Vantage 0.6.19 · local preview
+
+- Pending child questions wait for a unique recorded parent chain. Switching between connected chats preserves separate answers. Losing the selected child's parent chain clears that answer and requires a fresh review.
+- Vault activity lists each distinct in-Vault path from completed multi-file changes, including paths beyond the text preview. The index upgrades when logs are next imported. Large histories may take longer on first use.
+- In **File checkpoints**, choose a changed file, compare it and review the restore. Use **Refresh** after an outside edit. Finish active work, save edits and close the target in the editor first. If a replacement races with another writer, check the target and the reported local `.recovery` file before proceeding. This file is ordinary project data and may contain private text. Keep it out of source control.
 
 ## Vantage 0.6.18 · preview
 
@@ -30,7 +45,7 @@ Use **OPS** for the selected chat’s recorded operations, tools, observed reads
 
 The in-memory index option takes effect on restart. Existing SQLite data stays on disk, as do annotations and bookmarks. Index-only entries from other runs are unavailable until persistent mode is restored. Windows may page memory to disk. Keeping the previous portable version provides a local fallback. Save new drafts before rolling back.
 
-Party, external hosting, automatic updates and authenticated Dot messaging are unavailable. See ROADMAP.md for verification and remaining work.
+Party uses a direct connection between two PCs. There is no hosted relay, automatic update feed or authenticated Dot messaging. See ROADMAP.md for verification and remaining work.
 
 ## Vantage 0.6.15
 
@@ -77,7 +92,7 @@ Install the .NET 10 SDK, then run PowerShell from this directory.
 ./publish.ps1
 ```
 
-The script publishes a self-contained `win-x64` folder to `artifacts/Vantage-0.6.18-win-x64` with the bundled editor and terminal assets. Run `CodexControlCenter.App.exe` from the portable folder or use `./install.ps1` for a per-user installation with a Start menu shortcut. Use -Startup to opt into sign-in startup, or -DesktopShortcut to create a desktop shortcut. To uninstall, exit from the tray and run the installed `uninstall.ps1`. Your local data remains after uninstall.
+The script publishes a self-contained `win-x64` folder to `artifacts/Vantage-0.6.20-win-x64` with the bundled editor and terminal assets. Run `CodexControlCenter.App.exe` from the portable folder or use `./install.ps1` for a per-user installation with a Start menu shortcut. Use -Startup to opt into sign-in startup, or -DesktopShortcut to create a desktop shortcut. To uninstall, exit from the tray and run the installed `uninstall.ps1`. Your local data remains after uninstall.
 
 After publishing, run `./.agents/skills/control-center-release/scripts/New-PortableZip.ps1` in PowerShell 7 to verify the app version, package only approved files and compare a fresh extraction against source hashes.
 

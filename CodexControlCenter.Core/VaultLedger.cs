@@ -7,10 +7,26 @@ public sealed record VaultLedgerEntry(string Id, string Session, string? Turn, D
     public string Header => $"{Layer} · {Title}";
     public string Evidence => $"{Timestamp:g} · {Source} · {Session} · {Turn ?? "turn unknown"}\n{Title}\n{Detail}";
 
-    public static VaultLedgerEntry? From(ActivityEvent e, string root)
+    public static VaultLedgerEntry? From(ActivityEvent e, string root) => Entries(e,root).FirstOrDefault();
+
+    public static IEnumerable<VaultLedgerEntry> Entries(ActivityEvent e, string root)
     {
-        if (e.Id.EndsWith(":started",StringComparison.Ordinal)) return null;
-        var path = e.Detail.Split('\n',2)[0].Trim();
+        if (e.Id.EndsWith(":started",StringComparison.Ordinal)) yield break;
+        if (e.Kind == "FileChange" && e.ChangedPaths is { } paths)
+        {
+            // A diff or file body may itself contain text that looks like a change header.
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var path in paths.Split('\n',StringSplitOptions.RemoveEmptyEntries))
+                if (Build(e,root,path) is { RelativePath: { } relative } entry && seen.Add(relative))
+                    yield return entry;
+            yield break;
+        }
+        if (Build(e,root,null) is { } single) yield return single;
+    }
+
+    private static VaultLedgerEntry? Build(ActivityEvent e, string root, string? changedPath)
+    {
+        var path = changedPath ?? e.Detail.Split('\n',2)[0].Trim();
         string? relative = null;
         string op, title = e.Title, detail;
         if (e.Kind == "Vault" && e.Source == "Vantage")
@@ -36,7 +52,7 @@ public sealed record VaultLedgerEntry(string Id, string Session, string? Turn, D
         {
             if (e.Kind == "FileChange")
             {
-                if (!e.TryGetEditedFile(out path,out _)) return null;
+                if (changedPath is null && !e.TryGetEditedFile(out path,out _)) return null;
                 op = "Write";
                 title = "Recorded file change";
             }

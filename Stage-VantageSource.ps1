@@ -5,9 +5,9 @@ $target = [IO.Path]::GetFullPath($Destination)
 if (Test-Path -LiteralPath $target) { throw 'Choose an unused staging directory.' }
 $manifest = @(
     '.gitignore','Directory.Build.props','CodexControlCenter.slnx','README.md','ROADMAP.md','DESIGN.md','THIRD-PARTY-NOTICES.txt',
-    'install.ps1','publish.ps1','uninstall.ps1','Stage-VantageSource.ps1',
+    'install.ps1','publish.ps1','uninstall.ps1','Signed-Update.ps1','SIGNED-UPDATES.md','Stage-VantageSource.ps1',
     'CodexControlCenter.App/Assets/Workbench.ico','CodexControlCenter.App/Assets/Vantage-dark-256.png',
-    'Integration/README.md','Integration/hooks.example.json','Integration/register-session.ps1',
+    'Integration/README.md','Integration/hooks.example.json','Integration/register-session.ps1','Verification/SignedUpdateSmoke.ps1',
     'EditorAssets/package.json','EditorAssets/package-lock.json','EditorAssets/build.mjs',
     'EditorAssets/src/editor.js','EditorAssets/src/index.html','EditorAssets/src/terminal.js','EditorAssets/src/terminal.html',
     '.agents/skills/control-center-release/SKILL.md','.agents/skills/control-center-release/scripts/New-PortableZip.ps1'

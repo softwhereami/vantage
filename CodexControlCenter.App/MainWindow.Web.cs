@@ -15,7 +15,8 @@ public partial class MainWindow
 {
     private sealed class LivePage
     {
-        public WebView2 View { get; } = new();
+        public WebView2 View { get; set; } = new();
+        public bool Failed;
         public string Label { get; set; } = "New tab";
         public int Requests, Errors, ConsoleErrors;
         public override string ToString() => Label;
@@ -107,7 +108,16 @@ public partial class MainWindow
                     page.Requests++; if (e.Response.StatusCode >= 400) page.Errors++;
                     if (page.Requests <= 10 || page.Requests % 10 == 0 || e.Response.StatusCode >= 400) Counts(page);
                 };
-                web.ProcessFailed += (_,_) => { if (page == Current()) status.Text = "Browser process stopped. Close this tab and open a fresh one."; };
+                web.ProcessFailed += (_,e) =>
+                {
+                    if (page.View != view) return;
+                    if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or
+                        CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
+                    {
+                        page.Failed = true;
+                        if (page == Current()) status.Text = "Browser process stopped or is unresponsive. Choose Recover tab to restart it.";
+                    }
+                };
                 page.Label = "New tab";
                 if (Current() == page) { list.Items.Refresh(); Counts(page); }
                 var receiver = web.GetDevToolsProtocolEventReceiver("Runtime.consoleAPICalled");
@@ -171,6 +181,29 @@ public partial class MainWindow
             list.ItemsSource = sessions[id].ToArray(); address.Clear(); status.Text = "Open a new tab to browse.";
             if (sessions[id].Count > 0) list.SelectedIndex = 0;
         }));
+        var recover = Key("Recover tab", () => { });
+        recover.ToolTip = "Recreate the selected failed tab in its existing chat profile.";
+        recover.Click += async (_,_) =>
+        {
+            if (Current() is not { } page || owner is not { } id || page.Label == "Initializing…") return;
+            var prior = page.View;
+            var target = address.Text.Trim();
+            host.Content = null;
+            page.View = new WebView2();
+            page.Label = "New tab";
+            page.Failed = false;
+            try { prior.Dispose(); }
+            catch (Exception) { status.Text = "Browser recovery is unavailable. Close and reopen this tab."; return; }
+            await SelectPage(page);
+            if (owner != id || Current() != page || !panel.IsVisible) return;
+            if (TryBrowserAddress(target,out var uri) && page.View.CoreWebView2 is { } replacement)
+            {
+                try { replacement.Navigate(uri.AbsoluteUri); }
+                catch (Exception) { status.Text = "Tab recreated. Enter an address to browse."; }
+            }
+            else status.Text = page.View.CoreWebView2 is null ? "Recovery unavailable. Try a new tab." : "Tab recreated. Enter an address to browse.";
+        };
+        strip.Children.Add(recover);
         strip.Children.Add(viewport);
         viewport.SelectionChanged += (_,_) => host.Width = int.TryParse(viewport.SelectedItem as string,out var width) ? width : double.NaN;
         var shot = Key("Capture", () => { });
@@ -229,6 +262,37 @@ public partial class MainWindow
             catch { status.Text = "Element selection unavailable."; }
         };
         strip.Children.Add(review);
+        var proposed = Key("Review page action…", () => { });
+        proposed.ToolTip = "Review a proposed click or scroll before running it in this tab.";
+        proposed.Click += async (_,_) =>
+        {
+            if (Current() is not { } page || page.View.CoreWebView2 is not { } web || owner is not { } id ||
+                !TryBrowserAddress(web.Source,out var original)) { status.Text = "Open an HTTP page first."; return; }
+            var selector = new TextBox { MaxLength=400,Margin=new Thickness(0,5,0,5) };
+            AutomationProperties.SetName(selector,"CSS selector for the page action");
+            var choice = new ComboBox { ItemsSource=new[] { "Scroll into view", "Click" },SelectedIndex=0 };
+            AutomationProperties.SetName(choice,"Proposed page action");
+            var form = new StackPanel { Children = {
+                new TextBlock { Text="Paste a CSS selector from the agent. Page content is untrusted. Clicking can change data on the website.",TextWrapping=TextWrapping.Wrap },
+                selector,choice } };
+            if (LocalDialog("Review page action","Inspect target",form).ShowDialog()!=true) return;
+            if (Current()!=page || owner!=id || !panel.IsVisible || web.Source!=original.AbsoluteUri) return;
+            try
+            {
+                string? description = JsonSerializer.Deserialize<string>(await web.ExecuteScriptAsync(
+                    BrowserActionScript.Inspect(selector.Text.Trim())));
+                if (Current()!=page || owner!=id || !panel.IsVisible || web.Source!=original.AbsoluteUri) return;
+                if (string.IsNullOrEmpty(description)) { status.Text="No unique, visible non-input target found."; return; }
+                var action = choice.SelectedIndex==1 ? "click" : "scroll";
+                if (!Confirm($"On {original.Host}, {action} this page-supplied target?\n\n{description}")) return;
+                if (Current()!=page || owner!=id || !panel.IsVisible || web.Source!=original.AbsoluteUri) return;
+                var applied=JsonSerializer.Deserialize<string>(await web.ExecuteScriptAsync(
+                    BrowserActionScript.Apply(selector.Text.Trim(),description,action)));
+                if (Current()==page) status.Text=applied=="ok" ? "Reviewed action completed." : "Page changed. Inspect the target again.";
+            }
+            catch (Exception) { if (Current()==page) status.Text="Page action unavailable."; }
+        };
+        strip.Children.Add(proposed);
         foreach (var b in new[] { Key("Back",()=> { if (Current()?.View is { CanGoBack:true } view) view.GoBack(); }),
             Key("Forward",()=> { if (Current()?.View is { CanGoForward:true } view) view.GoForward(); }),
             Key("Reload",()=>Current()?.View.Reload()) }) bar.Children.Add(b);

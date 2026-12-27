@@ -49,9 +49,7 @@ public partial class MainWindow
         try
         {
             var info = new ProcessStartInfo(executable) { UseShellExecute = false };
-            if (!CodexPaths.IsSecondaryProfile) info.ArgumentList.Add("--account-2");
-            else if (CodexPaths.PrimaryHomeOverride is { } home) info.Environment["CODEX_HOME"] = home;
-            else info.Environment.Remove("CODEX_HOME");
+            CodexPaths.ConfigureOtherAccount(info);
             using var process = Process.Start(info);
         }
         catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception)

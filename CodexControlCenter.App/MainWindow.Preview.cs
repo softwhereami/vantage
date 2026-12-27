@@ -20,7 +20,7 @@ public partial class MainWindow
         pane.MetricsRequested += report =>
         {
             if (_viewModel.SelectedSession is not { } chat) return;
-            if (Confirm($"Attach these measured values to {chat.Name}?\n\n{report}") && _viewModel.SelectedSession?.Id == chat.Id)
+            if (Confirm($"Attach these measured values to {chat.Name}?\n\n{report}") && _viewModel.SelectedSession?.Id == chat.Id && pane.IsCurrentReport(report))
                 AttachExcerpt("Preview process measurements",report,"User-selected measurement interval");
         };
         void SessionChanged(object? sender, PropertyChangedEventArgs args)
@@ -86,7 +86,7 @@ internal sealed class WindowPreviewPane : DockPanel
         windows.SelectionChanged += (_, _) => { if (thumbnail != IntPtr.Zero) StopPreview("Selection changed. Start the new preview when ready."); start.IsEnabled = windows.SelectedItem is WindowTarget; };
         check.Tick += (_, _) =>
         {
-            if (target is null || !PreviewWindowNative.Matches(target)) StopPreview("The selected window closed or became unavailable. Choose it again.");
+            if (target is null || !PreviewWindowNative.Matches(target)) StopPreview("The selected window closed or became unavailable. Use Find windows to reconnect, then review and start the new window.");
             else SampleProcess();
         };
         surface.SizeChanged += (_, _) => ScheduleLayout();
@@ -178,6 +178,10 @@ internal sealed class WindowPreviewPane : DockPanel
             $"Mean CPU {percent:N1}% across logical processors · peak sampled working set {subset.Max(s => s.Ram)/1048576d:N1} MiB · frame time and response latency unknown";
         attach.IsEnabled = true;
     }
+
+    internal bool IsCurrentReport(string report) =>
+        target is not null && thumbnail != IntPtr.Zero && IsVisible && owner.WindowState != WindowState.Minimized &&
+        PreviewWindowNative.Matches(target) && attach.IsEnabled && metrics.Text == report;
 
     private void OpenTarget()
     {

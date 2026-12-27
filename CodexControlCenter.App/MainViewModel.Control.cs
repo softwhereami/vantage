@@ -300,15 +300,19 @@ public sealed partial class MainViewModel
         IReadOnlyList<ComposerImage>? images)
     {
         var sessionId = session.Id;
-        bool MaySend() => !MonitorOnly && SelectedSession?.Id == sessionId && ProjectDirectory == directory &&
+        var revision=_accountRevision;
+        bool MaySend() => !_signingIn && revision==_accountRevision && !MonitorOnly && SelectedSession?.Id == sessionId && ProjectDirectory == directory &&
             AccessMode == access && !_lifetime.IsCancellationRequested &&
             ReferenceEquals(_preparingSends.GetValueOrDefault(sessionId), preparation);
         var resourceFolder = directory ?? session.WorkingDirectory;
+        var reviewedResources=SessionResourcePolicy.Outbound(RulesForSession(sessionId,resourceFolder),action);
+        bool verified=reviewedResources.Count==0;
         if (Directory.Exists(resourceFolder))
         {
             try
             {
-                var catalog = await LoadSessionResourcesAsync(sessionId, resourceFolder);
+                var catalog = await LoadSessionResourcesAsync(sessionId, resourceFolder,force:reviewedResources.Count>0);
+                verified=reviewedResources.All(r=>catalog.Resources.Any(item=>item.Enabled && r.Key==item.Key && r.Target==item.Target));
                 if (catalog.Unavailable is { } unavailable && SelectedSession?.Id == sessionId)
                     ReportStatus(unavailable);
             }
@@ -318,6 +322,11 @@ public sealed partial class MainViewModel
             }
         }
         if (!MaySend()) return false;
+        if (!verified || !reviewedResources.SequenceEqual(SessionResourcePolicy.Outbound(RulesForSession(sessionId,resourceFolder),action)))
+        {
+            ReportStatus("A reviewed skill or plugin changed or could not be confirmed. Refresh Resources and review again.");
+            return false;
+        }
         if (_connections.GetValueOrDefault(sessionId) is { Ready: true, Busy: false } existing &&
             (existing.AccountRevision != _accountRevision || !existing.BlockedSkills.SetEquals(SkillBlocks(sessionId, resourceFolder))))
             await ReleaseChatAsync(existing);
@@ -368,6 +377,7 @@ public sealed partial class MainViewModel
             var rules = _sessionRules.GetValueOrDefault(sessionId) ?? new([], []);
             var effective = RulesForSession(sessionId, resourceFolder);
             var resources = SessionResourcePolicy.Outbound(effective, action);
+            if(!resources.SequenceEqual(reviewedResources)) {UpdateControl(state,"Resource policy changed. Review the draft again.");return false;}
             var inherited = state.Connection.DisabledPluginIds;
             string[]? disabledPlugins = null;
             var ownedDisables = rules.OwnedPluginDisables;

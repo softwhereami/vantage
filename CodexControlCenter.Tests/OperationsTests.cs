@@ -77,6 +77,23 @@ public class OperationsTests
     }
 
     [Fact]
+    public void LinkedAssignmentsWaitForTheirPrerequisitesAndRejectStaleOrDuplicateTasks()
+    {
+        AgentProfile[] profiles = [new() { Name = "First" },new() { Name = "Second" }];
+        var goal = new LocalPlanItem(Guid.NewGuid(),"Goal","Goal",null,"",false,[]);
+        var prerequisite = new LocalPlanItem(Guid.NewGuid(),"Build","Task",goal.Id,"",false,[]);
+        var task = new LocalPlanItem(Guid.NewGuid(),"Review","Task",goal.Id,"",false,[prerequisite.Id]);
+        var plan = new AgentPlan(profiles,new(),1,new() { [profiles[0].Id] = task.Id });
+        Assert.Contains("prerequisite",plan.AssignmentBlocker([goal,prerequisite,task]));
+        Assert.Null(plan.AssignmentBlocker([goal,prerequisite with { Completed = true },task]));
+        Assert.Contains("no longer",plan.AssignmentBlocker([goal,prerequisite]));
+        Assert.Contains("already complete",plan.AssignmentBlocker([goal,prerequisite with { Completed = true },task with { Completed = true }]));
+        Assert.NotNull((plan with { PlanItems = new() { [profiles[0].Id] = task.Id,[profiles[1].Id] = task.Id } })
+            .AssignmentBlocker([goal,prerequisite,task]));
+        Assert.Null((plan with { PlanItems = null }).AssignmentBlocker([]));
+    }
+
+    [Fact]
     public void NoDelegationByDefaultAndAllRequestedFieldsReachReview()
     {
         Assert.Empty(Operations.AgentInstructions([]));

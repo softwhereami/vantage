@@ -152,11 +152,14 @@ public partial class MainWindow
                 {
                     run.IsEnabled = false; _localTestRunning = true;
                     status.Text = $"Running {name}…";
+                    var started = DateTimeOffset.UtcNow;
                     var clock = System.Diagnostics.Stopwatch.StartNew();
                     var result = await GitService.RunProcessAsync(exe,directory,args,TimeSpan.FromMinutes(10),task.Token);
                     status.Text = $"{name} · exit {result.ExitCode} · {clock.Elapsed.TotalSeconds:N1}s";
+                    var command = ProjectTaskEvidence.Command(exe,args);
                     _viewModel.RecordLocal(name == "test" ? "Test" : "Build",status.Text,
-                        Operations.Safe(result.Error + "\n" + result.Output,4000),chat.Id,exitCode:result.ExitCode);
+                        ProjectTaskEvidence.Detail(command,result.ExitCode,result.Output,result.Error),chat.Id,
+                        new RecordedTestRun(command,directory,started),result.ExitCode);
                 }
                 catch (OperationCanceledException) when (task.IsCancellationRequested)
                 {

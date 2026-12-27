@@ -22,9 +22,26 @@ public sealed record AgentProfile
     public override string ToString() => Name;
 }
 
-public sealed record AgentPlan(AgentProfile[] Profiles, Dictionary<Guid,string> Tasks, int Concurrency)
+public sealed record AgentPlan(AgentProfile[] Profiles, Dictionary<Guid,string> Tasks, int Concurrency,
+    Dictionary<Guid,Guid>? PlanItems = null)
 {
     public int RequestedConcurrency => Math.Clamp(Concurrency,1,Math.Max(1,Profiles.Length));
+
+    // Check again before sending, because local prerequisites can change after staging.
+    public string? AssignmentBlocker(IReadOnlyList<LocalPlanItem> items)
+    {
+        if (PlanItems is null || PlanItems.Count == 0) return null;
+        if (PlanItems.Keys.Any(id => !Profiles.Any(profile => profile.Id == id)) ||
+            PlanItems.Values.Distinct().Count() != PlanItems.Count) return "Assignments no longer match the selected profiles.";
+        foreach (var id in PlanItems.Values)
+        {
+            var item = items.FirstOrDefault(value => value.Id == id);
+            if (item is null) return "An assigned task is no longer in the local plan.";
+            if (item.Completed) return $"The assigned task ‘{item.Title}’ is already complete.";
+            if (LocalTaskPlanStore.IsBlocked(item,items)) return $"The assigned task ‘{item.Title}’ is waiting on a prerequisite.";
+        }
+        return null;
+    }
 }
 
 public sealed class AgentProfileStore(string path)

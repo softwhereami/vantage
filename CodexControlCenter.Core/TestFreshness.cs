@@ -16,7 +16,8 @@ public static class TestFreshness
         if (item.Kind is not ("CommandExecution" or "Test") || item.Id.EndsWith(":started", StringComparison.Ordinal))
             return false;
         var lines = item.Detail.Split('\n', 3);
-        return lines.Length >= 2 && TestCommand.IsMatch(item.TestRun?.Command ?? lines[0].TrimEnd('\r')) &&
+        return lines.Length >= 2 && (item.Kind == "Test" && item.Source == "Vantage" && item.TestRun is not null ||
+            TestCommand.IsMatch(item.TestRun?.Command ?? lines[0].TrimEnd('\r'))) &&
             Regex.IsMatch(lines[1].TrimEnd('\r'), @"^Exit code: -?\d+$", RegexOptions.CultureInvariant);
     }
 

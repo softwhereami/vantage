@@ -20,6 +20,8 @@ public sealed class VaultGraphView : FrameworkElement
     private static readonly Pen FloorLine = FrozenPen(0x29, 0x3B, 0x41, .8);
     private static readonly Pen FloorAxis = FrozenPen(0x48, 0x6A, 0x71, 1);
     private IReadOnlyList<VaultEntry> entries = [VaultWorkspace.Root];
+    private IReadOnlyDictionary<string, VaultEntry> entriesByPath = new Dictionary<string, VaultEntry>(StringComparer.OrdinalIgnoreCase)
+        { [""] = VaultWorkspace.Root };
     private IReadOnlyList<VaultEdge> references = [];
     private readonly Dictionary<string, Vector3> positions = new(StringComparer.OrdinalIgnoreCase) { [""] = Vector3.Zero };
     private ProjectedNode[] projection = [];
@@ -162,8 +164,11 @@ public sealed class VaultGraphView : FrameworkElement
             .ToLookup(entry => entry.ParentPath, StringComparer.OrdinalIgnoreCase);
         positions.Clear();
         positions.Add("", Vector3.Zero);
-        Place("", -Math.PI, Math.PI * 2, 1);
+        var pending = new Stack<(string Branch, double ArcStart, double Arc, int Level)>();
+        pending.Push(("", -Math.PI, Math.PI * 2, 1));
+        while (pending.TryPop(out var item)) Place(item.Branch, item.ArcStart, item.Arc, item.Level);
         entries = entries.Where(entry => positions.ContainsKey(entry.RelativePath)).ToArray();
+        entriesByPath = entries.ToDictionary(entry => entry.RelativePath, StringComparer.OrdinalIgnoreCase);
         targetFloorRadius = Math.Max(MinimumFloorRadius, positions.Values.Max(position => MathF.Sqrt(position.X * position.X + position.Z * position.Z)) + 38);
         UpdateLayoutTargets();
 
@@ -183,7 +188,7 @@ public sealed class VaultGraphView : FrameworkElement
                 if (siblings.Length > 10) radius += index % 3 * 23;
                 positions[entry.RelativePath] = new Vector3(
                     (float)(radius * Math.Cos(angle)), (float)y, (float)(radius * Math.Sin(angle)));
-                if (entry.IsFolder) Place(entry.RelativePath, angle - slice * .37, slice * .74, level + 1);
+                if (entry.IsFolder) pending.Push((entry.RelativePath, angle - slice * .37, slice * .74, level + 1));
             }
         }
     }
@@ -277,8 +282,8 @@ public sealed class VaultGraphView : FrameworkElement
 
         Vector3 EntryOrigin(string path, Vector3 fallback)
         {
-            var entry = entries.FirstOrDefault(item => string.Equals(item.RelativePath, path, StringComparison.OrdinalIgnoreCase));
-            return entry is not null && displayed.TryGetValue(entry.ParentPath, out var parent) ? parent : fallback;
+            return entriesByPath.TryGetValue(path, out var entry) && displayed.TryGetValue(entry.ParentPath, out var parent)
+                ? parent : fallback;
         }
     }
 
@@ -372,6 +377,26 @@ public sealed class VaultGraphView : FrameworkElement
             return new ProjectedNode(entry, center, radius * depthScale, depth, Math.Clamp(.77 + depth / cameraDistance, .50, 1));
         }).OrderBy(node => node.Entry.RelativePath.Length == 0).ThenBy(node => node.Depth).ToArray();
         var byPath = projection.ToDictionary(node => node.Entry.RelativePath, StringComparer.OrdinalIgnoreCase);
+        // Label placement needs to avoid nearby nodes. Bucket them once per frame
+        // so a wide Vault does not scan every node for every branch label.
+        const double cellSize = 32;
+        var cells = new Dictionary<(int X, int Y), List<ProjectedNode>>();
+        foreach (var node in projection)
+        {
+            var key = ((int)Math.Floor(node.Center.X / cellSize), (int)Math.Floor(node.Center.Y / cellSize));
+            if (!cells.TryGetValue(key, out var cell)) cells[key] = cell = [];
+            cell.Add(node);
+        }
+        bool ContainsOther(Rect bounds, ProjectedNode node)
+        {
+            int left = (int)Math.Floor(bounds.Left / cellSize), right = (int)Math.Floor(bounds.Right / cellSize);
+            int top = (int)Math.Floor(bounds.Top / cellSize), bottom = (int)Math.Floor(bounds.Bottom / cellSize);
+            for (int x = left; x <= right; x++)
+                for (int y = top; y <= bottom; y++)
+                    if (cells.TryGetValue((x,y), out var cell) && cell.Any(other => other != node && bounds.Contains(other.Center)))
+                        return true;
+            return false;
+        }
 
         var edge = new Pen(EdgeBrush, 1);
         var activeEdge = new Pen(accent, 1.4);
@@ -437,7 +462,7 @@ public sealed class VaultGraphView : FrameworkElement
             var labelPosition = new Point(placeRight ? right : left - label.Width, node.Center.Y - label.Height / 2);
             var bounds = new Rect(labelPosition, new Size(label.Width + 4, label.Height));
             if (labelBounds.Any(bounds.IntersectsWith) ||
-                (!always && projection.Any(other => other != node && bounds.Contains(other.Center)))) continue;
+                (!always && ContainsOther(bounds, node))) continue;
             labelBounds.Add(bounds);
             if (always)
             {

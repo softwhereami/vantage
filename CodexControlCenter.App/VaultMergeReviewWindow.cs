@@ -32,6 +32,8 @@ internal sealed class VaultMergeReviewWindow : Window
         Content = "Agent choose all", Margin = new Thickness(0, 0, 6, 0),
         ToolTip = "Uses one low-cost agent call per batch of up to 16 unresolved text conflicts."
     };
+    private readonly Button keepRemaining = new() { Content = "Keep remaining local", Margin = new Thickness(0, 0, 6, 6) };
+    private readonly Button importRemaining = new() { Content = "Use remaining imported", Margin = new Thickness(0, 0, 6, 6) };
     private readonly Button apply = new() { Content = "Apply merge", IsDefault = true, Margin = new Thickness(6, 0, 0, 0) };
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock reason = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 7) };
@@ -114,6 +116,8 @@ internal sealed class VaultMergeReviewWindow : Window
         chooseAll.Click += async (_, _) =>
             await Ask(plan.Conflicts.Where(item => item.Question is not null && !choices.ContainsKey(item.Id))
                 .Select(item => item.Question!).ToArray());
+        keepRemaining.Click += (_, _) => ResolveRemaining(VaultMergeChoice.KeepLocal);
+        importRemaining.Click += (_, _) => ResolveRemaining(VaultMergeChoice.UseImported);
         apply.Click += (_, _) => DialogResult = true;
         Closed += (_, _) =>
         {
@@ -164,6 +168,8 @@ internal sealed class VaultMergeReviewWindow : Window
         actions.Children.Add(label);
         actions.Children.Add(resolution);
         actions.Children.Add(chooseOne);
+        actions.Children.Add(keepRemaining);
+        actions.Children.Add(importRemaining);
         chooseOne.Visibility = VisibilityForAgent();
         header.Children.Add(actions);
         DockPanel.SetDock(header, Dock.Top);
@@ -232,8 +238,21 @@ internal sealed class VaultMergeReviewWindow : Window
         resolution.IsEnabled = !asking && Current is not null;
         chooseOne.IsEnabled = !asking && Current?.Question is not null;
         chooseAll.IsEnabled = !asking && plan.Conflicts.Any(item => item.Question is not null && !choices.ContainsKey(item.Id));
+        keepRemaining.IsEnabled = importRemaining.IsEnabled = !asking && choices.Count < plan.Conflicts.Count;
         status.Text = message ?? (asking ? "Waiting for the agent…" :
             plan.Conflicts.Count == 0 ? "No conflicts to resolve." : $"{choices.Count} of {plan.Conflicts.Count} conflicts resolved");
+    }
+
+    private void ResolveRemaining(VaultMergeChoice choice)
+    {
+        if (asking) return;
+        foreach (var conflict in plan.Conflicts.Where(item => !choices.ContainsKey(item.Id)))
+        {
+            choices.Add(conflict.Id, choice);
+            SetRowLabel(conflict);
+        }
+        ShowConflict();
+        UpdateActions("Review the choices, then apply the merge.");
     }
 
     private Visibility VisibilityForAgent() => recommend is not null && plan.Conflicts.Any(item => item.Question is not null)

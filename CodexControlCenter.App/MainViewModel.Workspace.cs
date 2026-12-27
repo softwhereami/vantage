@@ -15,8 +15,26 @@ public sealed partial class MainViewModel
     private bool _connectionQueued;
     private static string FoldersPath => Path.Combine(CodexPaths.AppData, "project-folders.json");
 
-    public ObservableCollection<SessionInfo> ChildAgents { get; } = [];
-    public ObservableCollection<AgentActivityRow> ChildAgentActivity { get; } = [];
+    // Publish the entire branch at once. A transient empty tree would hide active
+    // requests and rebuild Studio once per descendant on every catalog refresh.
+    private sealed class AgentCollection<T> : ObservableCollection<T>
+    {
+        public void Replace(IReadOnlyList<T> rows)
+        {
+            if (this.SequenceEqual(rows)) return;
+            CheckReentrancy();
+            Items.Clear();
+            foreach (var row in rows) Items.Add(row);
+            OnPropertyChanged(new(nameof(Count)));
+            OnPropertyChanged(new("Item[]"));
+            OnCollectionChanged(new(System.Collections.Specialized.NotifyCollectionChangedAction.Reset));
+        }
+    }
+
+    private readonly AgentCollection<SessionInfo> _children = [];
+    private readonly AgentCollection<AgentActivityRow> _activity = [];
+    public ObservableCollection<SessionInfo> ChildAgents => _children;
+    public ObservableCollection<AgentActivityRow> ChildAgentActivity => _activity;
     public ObservableCollection<ActivityEvent> ChatEvents { get; } = [];
     public ActivityEvent? LatestActivity { get; private set; }
     public bool IsViewingSubagent => SelectedSession?.IsSubagent == true;
@@ -164,11 +182,7 @@ public sealed partial class MainViewModel
     {
         var id = SelectedSession?.Id;
         var children = id is null ? [] : AgentLineage.Descendants(_discoveredSessions,PhysicalThreads(id));
-        if (!ChildAgents.SequenceEqual(children))
-        {
-            ChildAgents.Clear();
-            foreach (var child in children) ChildAgents.Add(child);
-        }
+        _children.Replace(children);
         RefreshChildAgentActivity();
     }
 
@@ -227,9 +241,7 @@ public sealed partial class MainViewModel
             (uniquePaths.Contains((agent.ParentThreadId,agent.AgentPath)) ?
                 statuses.GetValueOrDefault((agent.ParentThreadId!,agent.AgentPath!)) : null) ??
             $"Last recorded {agent.LastActivityAt.LocalDateTime:g}")).ToArray();
-        if (ChildAgentActivity.SequenceEqual(rows)) return;
-        ChildAgentActivity.Clear();
-        foreach (var row in rows) ChildAgentActivity.Add(row);
+        _activity.Replace(rows);
     }
 
     public Task<string?> ReadEventDetailsAsync(string id, CancellationToken cancellationToken) =>

@@ -61,6 +61,32 @@ public sealed class FileCheckpointStoreTests
     }
 
     [Fact]
+    public void ReplacementPreservesAnUnreviewedVersionThatArrivedAfterTheFinalCheck()
+    {
+        var temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            var file = Path.Combine(temp.FullName,"work.txt");
+            File.WriteAllText(file,"reviewed");
+            var expected = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(file)));
+            var staged = file + ".tmp";
+            File.WriteAllText(staged,"restore");
+            File.WriteAllText(file+".other","new edit");
+            File.Replace(file+".other",file,null);
+            var conflict = Assert.Throws<CheckpointRecoveryException>(() =>
+                FileCheckpointStore.ReplaceReviewedFile(staged,file,expected));
+            Assert.Equal("new edit",File.ReadAllText(conflict.RecoveryPath));
+            Assert.Equal("restore",File.ReadAllText(file));
+
+            File.WriteAllText(staged,"restore");
+            File.WriteAllText(file,"reviewed");
+            Assert.Equal(CheckpointRestore.Restored,FileCheckpointStore.ReplaceReviewedFile(staged,file,expected));
+            Assert.Equal(conflict.RecoveryPath,Assert.Single(Directory.GetFiles(temp.FullName,"*.recovery")));
+        }
+        finally { temp.Delete(true); }
+    }
+
+    [Fact]
     public void RestoreRequiresPreviewHashAndRejectsOutsidePaths()
     {
         var temp = Directory.CreateTempSubdirectory();

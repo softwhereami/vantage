@@ -60,11 +60,12 @@ public sealed partial class MainViewModel
         var project = ProjectRules(directory);
         var known = hasCatalog && string.Equals(directory, catalog.Directory, StringComparison.OrdinalIgnoreCase) ? catalog.Value.Resources : [];
         var policies = local.Concat(project).Concat(global).DistinctBy(rule => rule.Resource.Key)
-            .ToDictionary(rule => rule.Resource.Key, rule => rule.Policy, StringComparer.Ordinal);
+            .ToDictionary(rule => rule.Resource.Key, StringComparer.Ordinal);
         return known.Concat(local.Select(rule => rule.Resource)).Concat(project.Select(rule => rule.Resource)).Concat(global.Select(rule => rule.Resource))
             .DistinctBy(resource => resource.Key)
             .Select(resource => new SessionResourceRule(resource,
-                policies.GetValueOrDefault(resource.Key, ResourcePolicy.Off))).ToArray();
+                policies.TryGetValue(resource.Key,out var saved) && saved.Resource.Target==resource.Target
+                    ? saved.Policy : ResourcePolicy.Off)).ToArray();
     }
 
     public bool SetResourcePolicy(string id, SessionResource resource, ResourcePolicy policy)
@@ -95,6 +96,15 @@ public sealed partial class MainViewModel
             .Append(new SessionResourceRule(resource, policy)).ToArray();
         return SaveResourceRules(id, local with { Rules = local.Rules.Where(rule => rule.Resource.Key != resource.Key).ToArray() },
             projectKey: key, projectRules: project with { Rules = rules });
+    }
+
+    internal bool RemoveResourceOverride(string chat,SessionResource resource,string scope)
+    {
+        if (SelectedSession?.Id!=chat) return false;
+        var key=scope switch { "chat"=>chat, "project"=>ProjectResourceKey(ProjectDirectory),
+            "all chats"=>GlobalResourceRules, _=>null };
+        if(key is null || !_sessionRules.TryGetValue(key,out var before))return false;
+        return SaveResourceRules(key,before with { Rules=before.Rules.Where(r=>r.Resource.Key!=resource.Key).ToArray() });
     }
 
     public string ResourceScope(SessionResource resource)
@@ -132,8 +142,10 @@ public sealed partial class MainViewModel
         if (!force && _sessionCatalogs.TryGetValue(id, out var previous) && previous.Directory == directory &&
             DateTimeOffset.UtcNow - previous.ReadAt < TimeSpan.FromMinutes(1)) return previous.Value;
         var existing = _connections.GetValueOrDefault(id)?.Connection;
+        var revision=_accountRevision;
         await using var temporary = existing?.IsConnected == true ? null : await CodexAppServerConnection.StartAsync(_lifetime.Token);
         var result = await (temporary ?? existing!).ReadResourceCatalogAsync(directory, _lifetime.Token);
+        if (revision!=_accountRevision) throw new InvalidOperationException("Account changed. Refresh resources again.");
         if (_sessionCatalogs.Count >= 12 && !_sessionCatalogs.ContainsKey(id))
             _sessionCatalogs.Remove(_sessionCatalogs.MinBy(entry => entry.Value.ReadAt).Key);
         _sessionCatalogs[id] = (directory, DateTimeOffset.UtcNow, result);

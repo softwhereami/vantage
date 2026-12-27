@@ -127,6 +127,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
                 _promptText = DraftFor(key);
                 if (value is not null) UpdateResume(key, ResumeFor(key) with { OpenedAt = DateTimeOffset.UtcNow });
             }
+            // Request handlers run synchronously on selection notifications.
+            // Resolve the new chat's parent chains before they inspect pending answers.
+            RefreshChildAgents();
             Changed();
             if (sessionChanged) Changed(nameof(PromptText));
             Changed(nameof(SessionDescription));
@@ -147,7 +150,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
             }
             if (!string.Equals(priorDirectory, ProjectDirectory, StringComparison.OrdinalIgnoreCase)) ProjectChanged();
             else if (sessionChanged) TrackProjectPathChanges();
-            RefreshChildAgents();
             _ = LoadSelectedAsync(sessionChanged);
             if (sessionChanged || logDiscovered)
             {
@@ -241,7 +243,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged, IDisposable
         var database = new FileInfo(Path.Combine(CodexPaths.AppData, "control-center.sqlite"));
         return $"Vantage {typeof(MainViewModel).Assembly.GetName().Version}\n"
             + "Updates: offline · publisher key and release destination not configured\n"
-            + "Party: offline · security review required · exact signed versions only\n"
+            + "Party: private sessions only · opt in from PANES\n"
             + $"Last local crash report: {CrashStamp()}\n"
             + $"CPU time (process): {process.TotalProcessorTime.TotalSeconds:N1} s\n"
             + $"Pending event queue: {_pendingObservations.Count} · overflow: {Interlocked.Read(ref _observationOverflow)}\n"

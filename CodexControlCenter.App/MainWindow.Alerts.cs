@@ -50,6 +50,11 @@ public partial class MainWindow
         if (_preferences.QuietAlerts || notice.Category == "Complete" && !_preferences.CompletionAlerts ||
             notice.Category == "Error" && !_preferences.ErrorAlerts || _toast is { } recent &&
             recent.Chat == notice.Chat && recent.Category == notice.Category) return;
+        if (_preferences.AlertSound)
+        {
+            try { System.Media.SystemSounds.Asterisk.Play(); }
+            catch (Exception) { _viewModel.ReportStatus("Alert sound unavailable."); }
+        }
         if (!IsVisible || WindowState == WindowState.Minimized)
         {
             if (_preferences.SystemAlerts && Environment.TickCount64 - _lastSystemAlert >= 10000 && Application.Current is App app)
@@ -59,11 +64,6 @@ public partial class MainWindow
                 catch (Exception) { _viewModel.ReportStatus("Windows alert unavailable. Open Alerts to review."); }
             }
             return;
-        }
-        if (_preferences.AlertSound)
-        {
-            try { System.Media.SystemSounds.Asterisk.Play(); }
-            catch (Exception) { _viewModel.ReportStatus("Alert sound unavailable."); }
         }
         _toast = notice;
         ToastLabel.Text = $"{notice.Category}  /  {notice.Label}\n{notice.Time.LocalDateTime:T} · {notice.Source}  ↗";
@@ -94,6 +94,7 @@ public partial class MainWindow
             if (_questions.FirstOrDefault(q => ReferenceEquals(q.Request,n.Request)) is { } question) QuestionList.SelectedItem = question;
             if (_approvals.FirstOrDefault(a => ReferenceEquals(a.Request,n.Request)) is { } approval) ApprovalList.SelectedItem = approval;
         }
+        else if (n.Category=="Draft") ShowPromptQueue();
         else if (_viewModel.ActivityFeed.FirstOrDefault(row => row.Id == n.Event) is { } row)
         { _viewModel.SelectedEvent = row; ShowTool(DetailTab); }
         else ShowTool(ConversationTab);
@@ -108,6 +109,12 @@ public partial class MainWindow
             var item = new MenuItem { Header = $"{notice.Time.LocalDateTime:T}  {notice.Category}  /  {notice.Label}  ×{notice.Count}", ToolTip = notice.Source };
             item.Click += (_,_) => OpenNotice(notice);
             menu.Items.Add(item);
+        }
+        if(_notices.Any(n=>n.Request is null))
+        {
+            var clear = new MenuItem {Header="Dismiss notifications · keep pending requests"};
+            clear.Click+=(_,_)=>{_notices.RemoveAll(n=>n.Request is null);RefreshNotices();};
+            menu.Items.Add(clear);
         }
         var attention = new MenuItem { Header = "Review chat attention…" };
         attention.Click += (_,_) => OpenOperations("Attention");

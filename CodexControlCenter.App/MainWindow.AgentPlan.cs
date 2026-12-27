@@ -1,12 +1,18 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.IO;
 using CodexControlCenter.Core;
 
 namespace CodexControlCenter.App;
 
 public partial class MainWindow
 {
+    private sealed record AssignmentChoice(Guid? Id, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
     private bool PrepareAgents(IReadOnlyList<AgentProfile> profiles)
     {
         if (_viewModel.SelectedSession is not { IsSubagent:false } chat || profiles.Count == 0)
@@ -16,8 +22,14 @@ public partial class MainWindow
         var project = _viewModel.ProjectDirectory;
         var parallel = new ComboBox { ItemsSource = Enumerable.Range(1,profiles.Count).ToArray(),
             SelectedItem = Math.Min(profiles.Count,existing?.RequestedConcurrency ?? 1), MinWidth=65 };
+        var store = new LocalTaskPlanStore(Path.Combine(CodexPaths.AppData,"task-plans.json"));
+        List<LocalPlanItem> localItems;
+        try { localItems = store.Load(chat.Id); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
+        { _viewModel.ReportStatus($"Could not load this chat's task plan. {error.Message}"); return false; }
         AutomationProperties.SetName(parallel,"Requested maximum concurrent subagents");
         var tasks = new Dictionary<Guid,TextBox>();
+        var selectedPlanItems = new Dictionary<Guid,ComboBox>();
         var content = new StackPanel();
         TextBlock Label(string text) => new() { Text=text,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,3,0,4) };
         foreach (var profile in profiles)
@@ -33,11 +45,30 @@ public partial class MainWindow
                 Text=existing?.Tasks?.GetValueOrDefault(profile.Id) ?? "", ToolTip="Optional task for this turn. Blank uses the template and prompt." };
             AutomationProperties.SetName(task,$"Task for {profile.Name}");
             tasks.Add(profile.Id,task);
+            var selected = existing?.PlanItems?.GetValueOrDefault(profile.Id);
+            var choices = new[] { new AssignmentChoice(null,"No local task") }.Concat(localItems
+                .Where(item => item.Kind is "Task" or "Subtask" && !item.Completed)
+                .Select(item => new AssignmentChoice(item.Id,item.Title +
+                    (LocalTaskPlanStore.IsBlocked(item,localItems) ? " · waiting on prerequisite" : " · ready"))))
+                .ToArray();
+            if (selected is { } prior && prior != Guid.Empty && choices.All(choice => choice.Id != prior))
+                choices = [..choices,new AssignmentChoice(prior,"Previously assigned task unavailable")];
+            var linked = new ComboBox { ItemsSource=choices,
+                SelectedItem=choices.FirstOrDefault(choice => choice.Id == selected) ?? choices[0],
+                Margin=new Thickness(0,0,0,5) };
+            AutomationProperties.SetName(linked,$"Local task for {profile.Name}");
+            linked.SelectionChanged += (_,_) =>
+            {
+                if (task.Text.Length == 0 && linked.SelectedItem is AssignmentChoice { Id: { } id } &&
+                    localItems.FirstOrDefault(item => item.Id == id) is { } item) task.Text = item.Title;
+            };
+            selectedPlanItems.Add(profile.Id,linked);
+            content.Children.Add(linked);
             content.Children.Add(task);
         }
         var form = new StackPanel { Children = {
             Label($"{CodexPaths.ProfileName} · {chat.Name} · {access}\n{project ?? "No project"}"),
-            Label("Delegation may use additional model allowance. Assignments are requests within current permissions. You can review the complete message before sending."),
+            Label("Delegation may use additional model allowance. Assignments are requests within current permissions. Local tasks with unfinished prerequisites wait until those prerequisites are marked complete."),
             new WrapPanel { Children = { Label("Max concurrent subagents   "), parallel } },
             new ScrollViewer { MaxHeight=Math.Clamp(ActualHeight - 380,100,345),
                 VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=content }
@@ -45,7 +76,17 @@ public partial class MainWindow
         if (LocalDialog("Assign tasks for one turn","Add to draft",form).ShowDialog()!=true) return false;
         if (_viewModel.SelectedSession?.Id != chat.Id || _viewModel.ProjectDirectory != project || _viewModel.AccessMode != access)
         { _viewModel.ReportStatus("Recipient or scope changed. Review the assignment again."); return false; }
-        var plan = new AgentPlan(profiles.ToArray(),tasks.ToDictionary(x=>x.Key,x=>x.Value.Text.Trim()),parallel.SelectedItem is int n ? n : 1);
+        var links = selectedPlanItems.Where(x => x.Value.SelectedItem is AssignmentChoice { Id: not null })
+            .ToDictionary(x => x.Key,x => ((AssignmentChoice)x.Value.SelectedItem).Id!.Value);
+        var plan = new AgentPlan(profiles.ToArray(),tasks.ToDictionary(x=>x.Key,x=>x.Value.Text.Trim()),
+            parallel.SelectedItem is int n ? n : 1,links);
+        try
+        {
+            if (plan.AssignmentBlocker(store.Load(chat.Id)) is { } blocker)
+            { _viewModel.ReportStatus(blocker); return false; }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
+        { _viewModel.ReportStatus($"Could not check the local task plan. {error.Message}"); return false; }
         if (Operations.AgentInstructions(plan.Profiles,plan).Length > 15500)
         { _viewModel.ReportStatus("The assignment is too long. Shorten the tasks or choose fewer profiles."); return false; }
         _viewModel.SetAgentPlan(chat.Id,plan);

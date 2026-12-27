@@ -1,3 +1,4 @@
+using System.IO;
 using System.Collections;
 using System.Diagnostics;
 using System.Reflection;
@@ -24,7 +25,7 @@ class Program
             var app = new Application();
             var host = new Window { Title = "Synthetic destination", Width = 400, Height = 300, ShowActivated = false };
             var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
-            timer.Tick += (_, _) =>
+            timer.Tick += async (_, _) =>
             {
                 timer.Stop();
                 try
@@ -74,7 +75,11 @@ class Program
                             throw new Exception("Incorrect process report sent for review");
                     }
                     Console.WriteLine("PASS all three interval choices forward only displayed process metrics to review");
+                    var currentReport = paneType.GetMethod("IsCurrentReport",members)!;
+                    if (!(bool)currentReport.Invoke(pane,[metrics.Text])!) throw new Exception("Live metrics were rejected");
+                    var staleReport = metrics.Text;
                     paneType.GetMethod("ClearTarget",BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(pane,null);
+                    if ((bool)currentReport.Invoke(pane,[staleReport])!) throw new Exception("Stale metrics remained attachable after reset");
                     if (review.IsEnabled) throw new Exception("Metrics action stayed enabled after reset");
                     if ((IntPtr)field.GetValue(pane)! != IntPtr.Zero || picker.Items.Count != 0 || metrics.Text.Length != 0) throw new Exception("Chat change kept prior target");
                     picker.ItemsSource = list; picker.SelectedItem = target;
@@ -89,7 +94,37 @@ class Program
                     if ((IntPtr)field.GetValue(pane)! != IntPtr.Zero) throw new Exception("Pane failed to stop preview when hidden");
                     children[0].Kill(); children[0].WaitForExit();
                     if ((bool)Call("Matches", target)!) throw new Exception("Closed window still matched");
-                    Console.WriteLine("PASS filtering, identity, DWM registration/update/unregister, session reset, minimize/hide stop preview, closed target"); exit = 0;
+                    Console.WriteLine("PASS filtering, identity, DWM registration/update/unregister, session reset, minimize/hide stop preview, closed target");
+                    var temp = Directory.CreateTempSubdirectory("vantage-browser-action-");
+                    var browser = new Microsoft.Web.WebView2.Wpf.WebView2();
+                    try
+                    {
+                        host.WindowState = WindowState.Normal;
+                        host.Content = browser;
+                        var environment = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(userDataFolder:temp.FullName);
+                        await browser.EnsureCoreWebView2Async(environment);
+                        var web = browser.CoreWebView2;
+                        await web.ExecuteScriptAsync("document.body.innerHTML='<button id=ok>Go</button><input id=secret value=private><button class=duplicate>A</button><button class=duplicate>B</button>';window.clicked=0;document.querySelector('#ok').onclick=()=>window.clicked++");
+                        var scriptType = assembly.GetType("CodexControlCenter.App.BrowserActionScript")!;
+                        var inspect = scriptType.GetMethod("Inspect",flags)!;
+                        var apply = scriptType.GetMethod("Apply",flags)!;
+                        async Task<string?> Inspect(string selector) => System.Text.Json.JsonSerializer.Deserialize<string>(
+                            await web.ExecuteScriptAsync((string)inspect.Invoke(null,[selector])!));
+                        var description = await Inspect("#ok");
+                        if (description is null || !description.Contains("Go")) throw new Exception("Reviewed target was not described");
+                        if (await Inspect("#secret") is not null || await Inspect(".duplicate") is not null ||
+                            await Inspect("not-a-valid-[") is not null) throw new Exception("Unsafe or ambiguous target was accepted");
+                        await web.ExecuteScriptAsync("document.querySelector('#ok').innerText='Changed'");
+                        var stale = await web.ExecuteScriptAsync((string)apply.Invoke(null,["#ok",description,"click"])!);
+                        if (stale != "\"changed\"") throw new Exception("Changed target was clicked");
+                        description = await Inspect("#ok");
+                        var accepted = await web.ExecuteScriptAsync((string)apply.Invoke(null,["#ok",description,"click"])!);
+                        if (accepted != "\"ok\"" || await web.ExecuteScriptAsync("window.clicked") != "1")
+                            throw new Exception("Reviewed action did not execute exactly once");
+                        Console.WriteLine("PASS approved browser actions reject stale, ambiguous and private input targets");
+                    }
+                    finally { browser.Dispose(); try { temp.Delete(true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+                    exit = 0;
                 }
                 catch (Exception e) { Console.WriteLine(e); }
                 host.Close();

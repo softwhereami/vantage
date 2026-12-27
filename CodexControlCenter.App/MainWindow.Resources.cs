@@ -198,6 +198,24 @@ public partial class MainWindow
             };
             menu.Items.Add(item);
         }
+        var scope=_viewModel.ResourceScope(rule.Resource);
+        if (scope!="default")
+        {
+            menu.Items.Add(new Separator());
+            var inherit=new MenuItem {Header=$"Remove saved rule · {scope}"};
+            inherit.Click+=(_,_)=>
+            {
+                if(!Confirm($"Remove the {scope} rule for {rule.Resource.Name}? A wider rule may become active. Use Off to block this chat instead.") ||
+                    _viewModel.SelectedSession?.Id!=chat.Id || originalDirectory!=_viewModel.ProjectDirectory ||
+                    _viewModel.ResourceScope(rule.Resource)!=scope) return;
+                if (_viewModel.RemoveResourceOverride(chat.Id,rule.Resource,scope))
+                {
+                    BindSessionResources();
+                    _viewModel.ReportStatus($"{rule.Resource.Name} · now using {_viewModel.ResourceScope(rule.Resource)} policy");
+                }
+            };
+            menu.Items.Add(inherit);
+        }
         target.ContextMenu = menu;
         menu.Closed += (_, _) => target.ContextMenu = null;
         menu.IsOpen = true;

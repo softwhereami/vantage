@@ -29,6 +29,7 @@ public partial class MainWindow
     {
         RestorePaneLayout(persist ? Path.Combine(CodexPaths.AppData,"conversation-panes.dat") : null);
         DrawPanes();
+        InitializeAccountBridge();
         _viewModel.ObservationReceived += row =>
         {
             var chat = _viewModel.OwnerOfThread(row.SessionId);
@@ -61,7 +62,7 @@ public partial class MainWindow
                 if (new FileInfo(file).Length > 8192) throw new InvalidDataException();
                 var layout = JsonSerializer.Deserialize<PaneLayout>(ProtectedData.Unprotect(File.ReadAllBytes(file), null, DataProtectionScope.CurrentUser));
                 if (layout is not { Count: >= 1 and <= 4, Slots.Length: 4, Nickname.Length: <= 40 } ||
-                    layout.Slots.Any(id => id is not null && !Guid.TryParse(id,out _)) ||
+                    layout.Slots.Any(id => id is not null && !Guid.TryParse(id,out _) && !IsOtherKey(id)) ||
                     layout.Slots.OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Count() != layout.Slots.OfType<string>().Count() ||
                     layout.Target < 0 || layout.Target >= layout.Count) throw new InvalidDataException();
                 _targetSlot = layout.Target; _slots = layout.Slots; _paneCount = layout.Count; _nickname = layout.Nickname;
@@ -113,6 +114,9 @@ public partial class MainWindow
         }
         menu.Items.Add(new Separator());
         if (_paneCount > 1) Entry(_focusChat ? "Restore grid" : "Focus recipient", () => { _focusChat = !_focusChat; DrawPanes(); });
+        Entry("Connect account panes…",ShowAccountBridge);
+        Entry("Prompt queue…",ShowPromptQueue);
+        Entry("Party · host or join…",ShowParty);
         Entry("Account nickname…", () =>
         {
             var name = new TextBox { Text = _nickname, MaxLength = 40 };
@@ -189,7 +193,7 @@ public partial class MainWindow
             $"{_paneCount} conversations. Choose 1 pane to return to a single chat.";
         System.Windows.Automation.AutomationProperties.SetName(PaneButton, PaneButton.ToolTip.ToString());
         _paneLoads?.Cancel(); _paneLoads?.Dispose(); _paneLoads = new();
-        _loadVersions.Clear(); _paneEvents.Clear();
+        _loadVersions.Clear(); _paneEvents.Clear(); _otherReaders.Clear();
         if (_conversation.Parent is DockPanel previous) previous.Children.Remove(_conversation);
         ChatGrid.Children.Clear(); ChatGrid.ColumnDefinitions.Clear(); ChatGrid.RowDefinitions.Clear();
         ConversationHost.Content = null;
@@ -226,6 +230,8 @@ public partial class MainWindow
             int slot = i;
             bool selected = i == _targetSlot;
             var chat = selected ? _viewModel.SelectedSession : _viewModel.Sessions.FirstOrDefault(x => x.Id == _slots[slot]);
+            var remoteKey = !selected && IsOtherKey(_slots[slot]) ? _slots[slot] : null;
+            var remote = remoteKey is null ? null : _otherChats.GetValueOrDefault(remoteKey);
             var panel = new DockPanel();
             var frame = new Border { BorderThickness = new Thickness(selected ? 2 : 1), Child = panel, AllowDrop = true };
             void Highlight(bool hover) => frame.SetResourceReference(Border.BorderBrushProperty, hover ? "Warning" : selected ? "Accent" : "Line");
@@ -241,13 +247,27 @@ public partial class MainWindow
                     item.Click += (_,_) => PutChat(slot,candidate);
                     menu.Items.Add(item);
                 }
+                if(!selected)
+                {
+                    foreach(var peer in _otherChats.Values)
+                    {
+                        var option=new MenuItem {Header=$"Account {peer.Profile} / {peer.Name}"};
+                        option.Click+=(_,_)=>PinOther(slot,peer);
+                        menu.Items.Add(option);
+                    }
+                    var connect=new MenuItem {Header="Connect account panes…"};
+                    connect.Click+=(_,_)=>ShowAccountBridge();
+                    menu.Items.Add(connect);
+                }
                 if (menu.Items.Count > 0) menu.IsOpen = true;
             };
             DockPanel.SetDock(pick,Dock.Right); header.Children.Add(pick);
             string label = (selected ? "TO  " : "") + _nickname + " / " + (chat?.Name ?? "Choose chat");
+            if(remoteKey!=null) label=$"Account {OtherProfile} / {remote?.Name ?? "Disconnected"}";
             var title = new Button { Content = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis },
                 ToolTip = label + "\n" + chat?.Id, HorizontalContentAlignment = HorizontalAlignment.Stretch };
             title.Click += (_,_) => { if (chat is not null && !selected && _viewModel.Sessions.Any(x => x.Id == chat.Id)) _viewModel.SelectedSession = chat; };
+            if(remoteKey!=null) title.Click+=(_,_)=>{if(remote!=null) QueueForOther(remote); else ShowAccountBridge();};
             Point? from = null;
             title.PreviewMouseLeftButtonDown += (_,e) => from = e.GetPosition(title);
             title.PreviewMouseMove += (_,e) =>
@@ -285,6 +305,7 @@ public partial class MainWindow
             }
             else { DockPanel.SetDock(header,Dock.Top); panel.Children.Add(header); Target(frame); }
             if (selected) panel.Children.Add(_conversation);
+            else if (remoteKey!=null) panel.Children.Add(OtherChatReader(remoteKey));
             else if (chat is not null)
             {
                 var reader = new ConversationPane();

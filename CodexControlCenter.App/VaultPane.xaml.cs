@@ -136,7 +136,7 @@ public partial class VaultPane : UserControl
     {
         if (activityFeed is null || VaultActivityList is null || PauseVaultActivity?.IsChecked == true) return;
         var entries = activityFeed.Where(e => e.Kind is "Vault" or "FileRead" or "FileChange")
-            .Select(e => VaultLedgerEntry.From(e,workspace.RootDirectory)).OfType<VaultLedgerEntry>()
+            .SelectMany(e => VaultLedgerEntry.Entries(e,workspace.RootDirectory))
             .Take(150).ToArray();
         if (entries.SequenceEqual(ledger)) return;
         if (highlightNew && entries.FirstOrDefault(item => !seenActivity.Contains(item.Id)) is { RelativePath: { } path } newest &&
@@ -160,8 +160,8 @@ public partial class VaultPane : UserControl
             $"{item.Operation} {item.Layer} {item.Evidence}".Contains(query,StringComparison.OrdinalIgnoreCase)).ToArray();
         var prior = VaultActivityList.SelectedItem as VaultLedgerEntry;
         VaultActivityList.ItemsSource = shown;
-        if (prior is not null) VaultActivityList.SelectedItem = shown.FirstOrDefault(item => item.Id == prior.Id);
-        LedgerTotals.Text = $"{shown.Length} events · {shown.Count(x => x.Operation == "Read")} recorded reads · " +
+        if (prior is not null) VaultActivityList.SelectedItem = shown.FirstOrDefault(item => item.Id == prior.Id && item.RelativePath == prior.RelativePath);
+        LedgerTotals.Text = $"{shown.Length} entries · {shown.Count(x => x.Operation == "Read")} recorded reads · " +
             $"{shown.Count(x => x.Operation is "Write" or "Optimize" or "Learn")} writes · {shown.Count(x=>x.Operation=="Learn")} lessons saved";
     }
 

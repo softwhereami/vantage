@@ -6,6 +6,7 @@ public sealed partial class MainViewModel
 {
     private CodexAccount? _chatGptAccount;
     private int _accountRevision;
+    internal int AccountRevision => _accountRevision;
     private bool _signingIn;
     private bool _readingSavedAccount;
     private bool _explicitAccountCheckPending;
@@ -97,6 +98,7 @@ public sealed partial class MainViewModel
             return;
         }
         _signingIn = true;
+        Changed(nameof(AccountRevision));
         NotifyAccount();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token, _lifetime.Token);
         timeout.CancelAfter(TimeSpan.FromMinutes(5));

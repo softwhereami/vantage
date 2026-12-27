@@ -697,6 +697,7 @@
                                             </Style>
                                         </Button.Style>
                                     </Button>
+                                    <Button x:Name="QueueButton" Content="QUEUE" Click="Queue_Click" Style="{StaticResource ConsoleKey}" ToolTip="Saved text prompts awaiting your review"/>
                                     <Button x:Name="PaneButton" Content="PANES" Click="PaneMenu_Click" Style="{StaticResource ConsoleKey}" ToolTip="Choose one to four conversations"/>
                                     <Button Content="OPS" Click="Operations_Click" Style="{StaticResource ConsoleKey}" ToolTip="Execution map, context, tools and attention"/>
                                     <Button Content="ANSWERS" Click="ShowAnswerHistory" Style="{StaticResource ConsoleKey}" ToolTip="Submitted answers in this window. Private responses stay hidden."/>

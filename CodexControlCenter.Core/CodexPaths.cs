@@ -25,15 +25,36 @@ public static class CodexPaths
 
     public static string AppDataFor(bool secondary) => secondary ? Path.Combine(AppDataRoot, "Account2") : AppDataRoot;
 
-    public static void UseSecondaryProfile()
+    private const string ParentHome = "VANTAGE_PRIMARY_HOME";
+    private static string SecondaryHome => Path.Combine(AppDataRoot,"Account2","CodexHome");
+
+    public static void ConfigureOtherAccount(System.Diagnostics.ProcessStartInfo info)
     {
-        if (IsSecondaryProfile) return;
-        var secondaryHome = Path.Combine(AppDataRoot, "Account2", "CodexHome");
-        if (string.Equals(Path.TrimEndingDirectorySeparator(Home), secondaryHome, StringComparison.OrdinalIgnoreCase))
+        if (IsSecondaryProfile)
+        {
+            info.Environment.Remove(ParentHome);
+            if(PrimaryHomeOverride is { Length:>0 } home) info.Environment["CODEX_HOME"]=home;
+            else info.Environment.Remove("CODEX_HOME");
+            return;
+        }
+        if (string.Equals(Path.TrimEndingDirectorySeparator(Home), SecondaryHome, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("The primary Codex home already points to Account 2.");
-        Directory.CreateDirectory(secondaryHome);
-        PrimaryHomeOverride = Environment.GetEnvironmentVariable("CODEX_HOME");
-        Environment.SetEnvironmentVariable("CODEX_HOME", secondaryHome);
+        info.ArgumentList.Add("--account-2");
+        info.Environment[ParentHome]=Home;
+        info.Environment["CODEX_HOME"]=SecondaryHome;
+    }
+
+    public static bool UseSecondaryProfile()
+    {
+        if (IsSecondaryProfile) return true;
+        if (!string.Equals(Path.TrimEndingDirectorySeparator(Home),SecondaryHome,StringComparison.OrdinalIgnoreCase)) return false;
+        var original=Environment.GetEnvironmentVariable(ParentHome);
+        if(string.IsNullOrWhiteSpace(original) || !Path.IsPathFullyQualified(original) ||
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(original)).Equals(SecondaryHome,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Account 2 requires a separate primary home.");
+        Directory.CreateDirectory(SecondaryHome);
+        PrimaryHomeOverride = original;
         IsSecondaryProfile = true;
+        return true;
     }
 }

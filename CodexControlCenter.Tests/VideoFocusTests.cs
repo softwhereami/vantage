@@ -6,6 +6,25 @@ namespace CodexControlCenter.Tests;
 public class VideoFocusTests
 {
     [Fact]
+    public void FingerprintDetectsReplacementWithSameSizeAndTimestamp()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(directory.FullName, "clip.mp4");
+            File.WriteAllText(path, "original");
+            var info = new FileInfo(path);
+            var stamp = info.LastWriteTimeUtc;
+            var hash = VideoFocusSelection.Fingerprint(path, info.Length, stamp);
+            File.WriteAllText(path, "replaced");
+            File.SetLastWriteTimeUtc(path, stamp);
+            Assert.NotEqual(hash, VideoFocusSelection.Fingerprint(path, info.Length, stamp));
+            Assert.Throws<IOException>(() => VideoFocusSelection.Fingerprint(path, info.Length + 1, stamp));
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact]
     public void ReferencePreservesExactRangeAndMakesTransportExplicit()
     {
         var video = new VideoFocusSelection(@"C:\work\sample.mp4", 100, DateTime.UnixEpoch, 7.25, .125, 5.75, "Watch \"this\"");

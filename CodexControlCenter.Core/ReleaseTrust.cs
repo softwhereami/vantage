@@ -8,6 +8,7 @@ public sealed class ReleaseTrust
 {
     private readonly byte[] _publisher;
     public ReleaseTrust(ReadOnlySpan<byte> trustedPublisher) => _publisher = trustedPublisher.ToArray();
+    public static ReleaseTrust FromPublicKey(byte[] trustedPublisher) => new(trustedPublisher);
 
     public sealed record Manifest(string Product, string Version, string Runtime, long Size,
         string Sha256, DateTimeOffset ValidUntil, string Notes);

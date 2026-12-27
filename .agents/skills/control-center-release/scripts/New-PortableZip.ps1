@@ -1,4 +1,4 @@
-param([string] $ReleaseName = 'Vantage-0.6.18-win-x64')
+param([string] $ReleaseName = 'Vantage-0.6.20-win-x64')
 $ErrorActionPreference = 'Stop'
 if ($ReleaseName -match '^Vantage-(\d+\.\d+\.\d+)-win-x64$') { $version = $Matches[1] }
 elseif ($ReleaseName -match '^win-x64-v(\d+\.\d+)$') { $version = '0.' + $Matches[1] }

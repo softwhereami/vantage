@@ -37,7 +37,7 @@ internal static class Program
             return 5;
         }
         if (args.Contains("--delivery")) return DeliveryFixture();
-        if (args.Contains("--fixture")) return ProtocolFixture(args.Contains("--interrupted"));
+        if (args.Contains("--fixture")) return ProtocolFixture(args.Contains("--interrupted"),args.Contains("--other-child"));
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.Resources.MergedDictionaries.Add(new ResourceDictionary
@@ -122,6 +122,7 @@ internal static class Program
                 VerifyImageEditor(main);
                 if (args.Contains("--video")) VerifyVideoRange(main,fixture,temp);
                 VerifyMultiPane(main,model,fixture,temp);
+                VerifyCheckpoints(main,model,temp);
                 var stale = InterruptQuestion(main,model,fixture);
                 VerifyQuestions(main, model, fixture,stale);
                 if (args.Contains("--browser")) VerifyLivePage(main,model,fixture,temp);
@@ -343,7 +344,139 @@ internal static class Program
         Check(model.WidgetState(session.Id,"inspector") != null && model.WidgetState(all[1].Id,"inspector")==null,
             "Inline pin uses the owning chat's inspector");
         Call(main,"ShowTool",main.FindName("ConversationTab")); Pump();
+        var normalLayout=Call(main,"CaptureLayout")!;
+        var operationsTab=(TabItem)main.FindName("OperationsTab");
+        Call(main,"DetachModule",operationsTab); Pump();
+        var windows=(Dictionary<TabItem,Window>)typeof(MainWindow).GetField("_detached",Private)!.GetValue(main)!;
+        var oldWindow=windows[operationsTab];
+        var savedLayout=Call(main,"CaptureLayout")!;
+        Call(main,"ApplyLayout",savedLayout); Pump();
+        Check(windows.TryGetValue(operationsTab,out var restoredWindow) && restoredWindow.IsVisible &&
+            restoredWindow!=oldWindow && !oldWindow.IsVisible,"Detached tool restored in a new window");
+        Call(main,"ApplyLayout",normalLayout); Pump();
+        Check(!windows.ContainsKey(operationsTab),"Restoring docked layout closes the floating tool");
+        Call(main,"ShowParty"); Pump();
+        var party=(Window)typeof(MainWindow).GetField("_partyWindow",Private)!.GetValue(main)!;
+        var controls=Descendants(party).OfType<Button>().ToArray();
+        Check(controls.Single(b=>b.Content?.ToString()=="Host on this PC").IsEnabled &&
+            !controls.Single(b=>b.Content?.ToString()=="Send to peer").IsEnabled &&
+            Descendants(party).OfType<CheckBox>().Single(b=>b.Content?.ToString()=="Accept shared reading").IsChecked!=true,
+            "Party starts offline with sharing disabled");
+        party.Close(); Pump();
         Check(model.ApplicationAiRequests==0,"Monitoring and recipient changes use zero model turns");
+    }
+
+    private static void VerifyCheckpoints(MainWindow main, MainViewModel model, DirectoryInfo temp)
+    {
+        var root = temp.FullName;
+        var file = Path.Combine(root,"restore.txt");
+        var store = new FileCheckpointStore(Path.Combine(root,"checkpoints"));
+        File.WriteAllText(file,"saved version");
+        store.Create(root,"Fixture",[file]);
+        File.WriteAllText(file,"disk version");
+        var editor = (EditorPane)main.FindName("EditorPaneControl");
+        var documents = (IList<EditorDocument>)typeof(EditorPane).GetField("_documents",Private)!.GetValue(editor)!;
+        var document = new EditorDocument(new EditorFile(file,"disk version","",false,"\n"));
+        var busy = typeof(MainViewModel).GetField("_utilityCalls",Private)!;
+        var phase = 0;
+        Exception? failure = null;
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+        timer.Tick += (_,_) =>
+        {
+            var dialog = main.OwnedWindows.OfType<Window>().FirstOrDefault(x => x.Title=="File checkpoints");
+            if (dialog is null) return;
+            var child = dialog.OwnedWindows.OfType<Window>().FirstOrDefault(x => x.IsVisible);
+            try
+            {
+                if (DateTime.UtcNow > deadline) throw new TimeoutException($"Checkpoint dialog step {phase}");
+                Button ActionButton(string label) => Descendants(dialog).OfType<Button>().Single(x=>x.Content?.ToString()==label);
+                void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                bool Shows(string text) => Descendants(dialog).OfType<TextBlock>().Any(x=>x.Text.Contains(text));
+                if (child != null)
+                {
+                    var versions = Descendants(child).OfType<TextBox>().Where(x=>x.IsReadOnly).Select(x=>x.Text).ToArray();
+                    Check(versions.Contains("saved version") && versions.Contains(phase==8 ? "external edit" : "disk version"),
+                        $"Checkpoint comparison or confirmation shows both versions at step {phase}");
+                    if (phase==1) { phase++; child.Close(); return; }
+                    if (phase==3)
+                    {
+                        documents.Add(document);
+                        phase++;
+                        child.DialogResult = true;
+                        return;
+                    }
+                    if (phase==5)
+                    {
+                        File.WriteAllText(file+".other","external edit");
+                        File.Replace(file+".other",file,null);
+                    }
+                    phase++;
+                    child.DialogResult = true;
+                    return;
+                }
+                var files = Descendants(dialog).OfType<ListBox>().FirstOrDefault(x=>x.Items.Count==1 && x.Items[0] is CheckpointPreview);
+                if (files is null || !files.IsEnabled) return;
+                var restore = ActionButton("Restore selected file…");
+                if (phase==0)
+                {
+                    Check(!restore.IsEnabled,"Restore is disabled until a changed file is selected");
+                    files.SelectedIndex = 0;
+                    documents.Add(document);
+                    Click(restore);
+                    Check(Shows("close the target") && restore.IsEnabled,"Editor tab blocks restore without closing the dialog");
+                    documents.Remove(document);
+                    var dirty = new EditorDocument(new EditorFile(file+".notes","draft","",false,"\n")) { IsDirty = true };
+                    documents.Add(dirty);
+                    Click(restore);
+                    documents.Remove(dirty);
+                    Check(restore.IsEnabled && File.ReadAllText(file)=="disk version","Unsaved editor changes block restore");
+                    busy.SetValue(model,1);
+                    Click(restore);
+                    Check(restore.IsEnabled && File.ReadAllText(file)=="disk version","Active work blocks restore");
+                    busy.SetValue(model,0);
+                    phase++;
+                    Click(ActionButton("Compare selected file…"));
+                }
+                else if (phase==2) { phase++; Click(restore); }
+                else if (phase==4)
+                {
+                    Check(Shows("close the target") && store.List(root).Count==1,
+                        "Opening the editor during confirmation stops the approved restore");
+                    documents.Remove(document);
+                    phase++;
+                    Click(restore);
+                }
+                else if (phase==6)
+                {
+                    Check(Shows("comparison changed") && File.ReadAllText(file)=="external edit" && store.List(root).Count==1,
+                        "External replacement during review cancels before recovery or overwrite");
+                    phase++;
+                    Click(ActionButton("Refresh"));
+                }
+                else if (phase==7)
+                {
+                    files.SelectedIndex = 0;
+                    phase++;
+                    Click(restore);
+                }
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+                timer.Stop();
+                child?.Close();
+                dialog.Close();
+            }
+        };
+        timer.Start();
+        try { Call(main,"ShowCheckpoints",store); }
+        finally { timer.Stop(); documents.Remove(document); busy.SetValue(model,0); }
+        if (failure != null) throw failure;
+        var recovery = store.List(root).Single(x => x.Name.StartsWith("Before restore"));
+        Check(phase==9 && File.ReadAllText(file)=="saved version" &&
+            store.ReadComparison(root,recovery.Id,"restore.txt").SavedText=="external edit",
+            "Refreshing and approving restores the target and keeps the latest reviewed version");
     }
 
     private static void VerifyLivePage(MainWindow main, MainViewModel model, SessionInfo session, DirectoryInfo temp)
@@ -402,6 +535,17 @@ internal static class Program
             web.Navigate("file:///unused-fixture.html");
             Wait(() => blocked);
             Check(blocked,"Local file navigation blocked");
+            var originalProfile=web.Environment.UserDataFolder;
+            var originalView=view;
+            Descendants(tab).OfType<Button>().Single(b=>b.Content?.ToString()=="Recover tab")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Wait(()=> (view=Descendants(tab).OfType<Microsoft.Web.WebView2.Wpf.WebView2>().FirstOrDefault())?.CoreWebView2!=null &&
+                view!=originalView);
+            var recovered=view!.CoreWebView2!;
+            stopped=false;
+            recovered.Environment.BrowserProcessExited+=(_,_)=>stopped=true;
+            Check(recovered.Environment.UserDataFolder==originalProfile && !recovered.Settings.IsWebMessageEnabled &&
+                !recovered.Settings.AreHostObjectsAllowed,"Recover tab recreates the browser in the same protected profile");
         }
         finally
         {
@@ -467,6 +611,25 @@ internal static class Program
             var changed = new VideoFocusSelection(path,file.Length,file.LastWriteTimeUtc.AddMinutes(-1),2,0,2,"");
             Check(!(bool)typeof(MainWindow).GetMethod("VideoUnchanged",BindingFlags.Static|BindingFlags.NonPublic)!
                 .Invoke(null,[changed])!,"Changed video metadata invalidates the draft reference");
+            var copy = Path.Combine(temp.FullName,"fingerprint.avi");
+            File.Copy(path,copy);
+            var copied = new FileInfo(copy);
+            var fingerprint = VideoFocusSelection.Fingerprint(copy,copied.Length,copied.LastWriteTimeUtc);
+            var reference = new VideoFocusSelection(copy,copied.Length,copied.LastWriteTimeUtc,2,0,2,"") { ContentHash = fingerprint };
+            var verify = typeof(MainWindow).GetMethod("VideoUnchangedAsync",BindingFlags.Static|BindingFlags.NonPublic)!;
+            bool Verified(VideoFocusSelection selection)
+            {
+                var task = (Task<bool>)verify.Invoke(null,[selection])!;
+                Wait(() => task.IsCompleted);
+                return task.GetAwaiter().GetResult();
+            }
+            Check(Verified(reference) && !Verified(reference with { ContentHash = null }),"Video verification accepts the reviewed bytes and asks to review older references");
+            var timestamp = copied.LastWriteTimeUtc;
+            var edited = File.ReadAllBytes(copy);
+            edited[^1] ^= 1;
+            File.WriteAllBytes(copy,edited);
+            File.SetLastWriteTimeUtc(copy,timestamp);
+            Check(!Verified(reference),"Same-length video replacement with the old timestamp is detected before sending");
         }
         finally { editor.Close(); Pump(); }
     }
@@ -577,6 +740,23 @@ internal static class Program
             finally { if (!child.HasExited) child.Kill(); child.WaitForExit(); }
         }
         using (var recovered = Fresh()) Check(recovered.ResumeFor(crash).Draft == "interrupted draft", "Draft recovered after process termination");
+            var receipt=Guid.NewGuid();
+            using(var queued=Fresh())
+            {
+                var recipient=fixture with {Id=crash};
+                queued.Sessions.Add(recipient);
+                var row=new MainViewModel.QueuedPrompt(receipt,"separate review request","Account 2",DateTimeOffset.Now);
+                Check((string?)Call(queued,"QueueText",crash,row)=="Queued for review" &&
+                    (string?)Call(queued,"QueueText",crash,row)=="Already queued","Cross-account delivery receipt prevents a duplicate");
+                Check(!System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(file)).Contains(row.Text),"Queue text is protected on disk");
+            }
+            using(var restoredQueue=Fresh())
+            {
+                var state=restoredQueue.ResumeFor(crash);
+                Check(state.Queue?.Single().Id==receipt && state.Draft=="interrupted draft" &&
+                    restoredQueue.ResumeFor(Guid.NewGuid().ToString()).Queue==null && restoredQueue.ApplicationAiRequests==0,
+                    "Recipient queue survives reopen without replacing draft or submitting");
+            }
         var a = Guid.NewGuid().ToString();
         var b = Guid.NewGuid().ToString();
         var available = new[] { new CodexModel("vision", "Vision", ["medium", "high"]) { SupportsImages = true } };
@@ -741,13 +921,18 @@ internal static class Program
         close.GetAwaiter().GetResult();
     }
 
-    private static int ProtocolFixture(bool interrupted)
+    private static int ProtocolFixture(bool interrupted,bool otherChild)
     {
         // Local stdio only. The parent test verifies the original request and question IDs.
         var read = Console.ReadLine();
         using var rpc = JsonDocument.Parse(read!);
         if (rpc.RootElement.GetProperty("method").GetString() != "account/read") return 2;
         Console.WriteLine(JsonSerializer.Serialize(new { id = rpc.RootElement.GetProperty("id"), result = new { account = (object?)null, requiresOpenaiAuth = false } }));
+        if (otherChild)
+        {
+            Console.WriteLine("""{"id":"request-17","method":"item/tool/requestUserInput","params":{"threadId":"other-child","itemId":"second","turnId":"other-turn","isBlocking":true,"questions":[{"header":"Other child","id":"value","question":"Second value?","isSecret":true,"options":null}]}}""");
+            return Console.ReadLine() == "disconnect" ? 0 : 7;
+        }
         if (interrupted)
         {
             Console.WriteLine("""{"id":"request-17","method":"item/tool/requestUserInput","params":{"threadId":"fixture-child","itemId":"orphan","turnId":"old-turn","isBlocking":true,"questions":[{"header":"Child","id":"value","question":"Child value?","isSecret":true,"options":null}]}}""");
@@ -773,8 +958,15 @@ internal static class Program
         var connection = (CodexAppServerConnection)Activator.CreateInstance(typeof(CodexAppServerConnection), Private, null, [process], null)!;
         var parentAgent = session with { Id="fixture-parent", ParentThreadId=session.Id,IsSubagent=true };
         var child = session with { Id="fixture-child",ParentThreadId=parentAgent.Id,IsSubagent=true };
-        model.ChildAgents.Add(parentAgent);
-        model.ChildAgents.Add(child);
+        var catalog = typeof(MainViewModel).GetField("_discoveredSessions",Private)!;
+        var original = catalog.GetValue(model);
+        void Discover(params SessionInfo[] rows)
+        {
+            catalog.SetValue(model,rows);
+            Call(model,"RefreshChildAgents");
+            Pump();
+        }
+        Discover(child);
         try
         {
             AppServerRequest? request = null;
@@ -783,11 +975,62 @@ internal static class Program
             Call(model,"Register",Activator.CreateInstance(type,session,session.Id,connection,Array.Empty<string>(),0)!);
             var panel = (Border)main.FindName("InlineQuestion");
             var body = (StackPanel)main.FindName("QuestionBody");
-            Wait(() => panel.IsVisible && request != null);
+            Wait(() => request != null && connection.HasPendingRequests);
+            Pump();
+            Check(!panel.IsVisible && model.ChildAgents.Count == 0,"Unlinked child question waits for its parent");
+            Discover(child,parentAgent);
+            Wait(() => panel.IsVisible);
             Check(model.ChildAgentActivity.Single(x=>x.Session.Id == child.Id).Status == "Question pending",
                 "Child blocker comes from its live pending request");
             var input = body.Children.OfType<PasswordBox>().Single();
             input.Password = "must-never-transfer";
+            var peers = Enumerable.Range(0,120).Select(i => child with { Id = $"peer-{i}",
+                ParentThreadId = i % 2 == 0 ? session.Id : "different-chat" }).ToArray();
+            var resets = 0;
+            void CountReset(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => resets++;
+            model.ChildAgents.CollectionChanged += CountReset;
+            Discover([..peers,child,parentAgent]);
+            model.ChildAgents.CollectionChanged -= CountReset;
+            Check(resets == 1 && model.ChildAgents.Count == 62 && ReferenceEquals(body.Children.OfType<PasswordBox>().Single(),input)
+                && input.Password == "must-never-transfer","Concurrent branches refresh once and preserve an owned input");
+            var other = model.Sessions.Single(x=>x.Id=="fixture-2");
+            var otherParent = parentAgent with { Id="other-parent",ParentThreadId=other.Id };
+            var otherChild = child with { Id="other-child", ParentThreadId=otherParent.Id };
+            Discover(child,parentAgent,otherParent,otherChild);
+            info.Arguments = "--fixture --other-child";
+            using var second = Process.Start(info)!;
+            var secondConnection = (CodexAppServerConnection)Activator.CreateInstance(typeof(CodexAppServerConnection),Private,null,[second],null)!;
+            try
+            {
+                Call(model,"Register",Activator.CreateInstance(type,other,other.Id,secondConnection,Array.Empty<string>(),0)!);
+                var inbox = (Button)main.FindName("RequestInbox");
+                Wait(() => inbox.Content.ToString() == "[ PENDING 2 ]");
+                model.SelectedSession = other;
+                Pump();
+                var otherInput = body.Children.OfType<PasswordBox>().Single();
+                Check(otherInput.Password.Length==0 && model.ChildAgentActivity.Single(x=>x.Status=="Question pending").Session.Id==otherChild.Id,
+                    "Two live chats reuse a request ID without sharing answers or blockers");
+                otherInput.Password = "other-secret";
+                model.SelectedSession = session;
+                Pump();
+                Check(body.Children.OfType<PasswordBox>().Single().Password=="must-never-transfer",
+                    "Returning to the first owned request restores only that chat's input");
+                second.StandardInput.WriteLine("disconnect");
+                second.StandardInput.Flush();
+                Wait(() => second.HasExited && inbox.Content.ToString() == "[ PENDING 1 ]");
+                Check(second.ExitCode==0 && panel.IsVisible && connection.HasPendingRequests &&
+                    model.ChildAgentActivity.Single(x=>x.Status=="Question pending").Session.Id==child.Id,
+                    "Disconnecting the background chat leaves the foreground request intact");
+            }
+            finally { secondConnection.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+            ((Button)main.FindName("QuestionNext")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Discover(child,parentAgent,parentAgent with {ParentThreadId="different-chat"});
+            Check(!panel.IsVisible && model.ChildAgentActivity.Count == 0 && connection.HasPendingRequests,
+                "Conflicting parent hides the reviewed child request without responding");
+            Discover(parentAgent,child);
+            Check(panel.IsVisible && body.Children.OfType<PasswordBox>().Single().Password.Length == 0,
+                "Restoring ownership requires a fresh private answer");
+            body.Children.OfType<PasswordBox>().Single().Password = "disconnect-secret";
             process.StandardInput.WriteLine("disconnect");
             process.StandardInput.Flush();
             Wait(() => process.HasExited && !panel.IsVisible && !connection.HasPendingRequests);
@@ -798,8 +1041,8 @@ internal static class Program
         }
         finally
         {
-            model.ChildAgents.Remove(child);
-            model.ChildAgents.Remove(parentAgent);
+            catalog.SetValue(model,original);
+            Call(model,"RefreshChildAgents");
             connection.DisposeAsync().AsTask().GetAwaiter().GetResult();
         }
     }

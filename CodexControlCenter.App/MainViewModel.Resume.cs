@@ -13,7 +13,7 @@ public sealed partial class MainViewModel
         string? CarryNotes = null, bool CarryRecent = false, bool CarryFiles = true, long ReviewedRow = 0,
         ComposerImage[]? Images = null, ContextEntry[]? TextAttachments = null,
         string? ModelId = null, string? Effort = null, string? Access = null,
-        DateTimeOffset ModelChosenAt = default, string? TranscriptEnd = null, double TranscriptOffset = 0, AgentPlan? Agents = null);
+        DateTimeOffset ModelChosenAt = default, string? TranscriptEnd = null, double TranscriptOffset = 0, AgentPlan? Agents = null, QueuedPrompt[]? Queue = null, Guid[]? Received = null);
     private readonly string ResumePath;
     private const string RecoveredDraftSource = "Local draft";
     private readonly Dictionary<string, ChatResume> _resume = new(StringComparer.Ordinal);
@@ -56,13 +56,41 @@ public sealed partial class MainViewModel
         if (!_resumeTimer.IsEnabled) _resumeTimer.Start();
     }
 
+    public sealed record QueuedPrompt(Guid Id,string Text,string From,DateTimeOffset Added)
+    {
+        public override string ToString() => $"{From} · {Added.LocalDateTime:t} · {Text[..Math.Min(90,Text.Length)].ReplaceLineEndings(" ")}";
+    }
+
+    internal string PhysicalRecipient(string chat) => ActivePhysicalThread(chat);
+    internal string QueueText(string chat,QueuedPrompt entry)
+    {
+        var state=ResumeFor(chat);
+        if(state.Received?.Contains(entry.Id)==true) return "Already queued";
+        if((state.Queue?.Length ?? 0)>=20 || entry.Text.Length>16000 || string.IsNullOrWhiteSpace(entry.Text))
+            return "Queue full or text invalid";
+        var next=state with {Queue=[..state.Queue ?? [],entry],
+            Received=(state.Received ?? []).Append(entry.Id).TakeLast(256).ToArray()};
+        return SaveQueue(chat,next) ? "Queued for review" : "Queue unavailable";
+    }
+
+    internal bool SaveQueue(string chat,ChatResume next)
+    {
+        if(_resumeReadFailed || !Guid.TryParse(chat,out _) || !Sessions.Any(s=>s.Id==chat && !s.IsSubagent))return false;
+        var original=ResumeFor(chat);
+        UpdateResume(chat,next);
+        FlushResume();
+        if(!_resumeDirty) return true;
+        UpdateResume(chat,original);
+        return false;
+    }
+
     private string DraftFor(string id) => ResumeFor(id).Draft;
 
     private IEnumerable<SessionInfo> RecoverableDrafts(HashSet<string> knownSessions)
     {
         foreach (var (id, state) in _resume)
         {
-            if (state.OpenedAt == default || (string.IsNullOrWhiteSpace(state.Draft) && state.Images is not { Length: > 0 } && state.TextAttachments is not { Length: > 0 } && state.Agents is null)
+            if (state.OpenedAt == default || (string.IsNullOrWhiteSpace(state.Draft) && state.Images is not { Length: > 0 } && state.TextAttachments is not { Length: > 0 } && state.Agents is null && state.Queue is not { Length: > 0 })
                 || knownSessions.Contains(id) || IsLinkedSegment(id) || _continuations.ContainsKey(id)) continue;
             yield return new SessionInfo(id, "Recovered draft", "", "", RecoveredDraftSource,
                 state.OpenedAt, state.OpenedAt, false);

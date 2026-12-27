@@ -69,6 +69,7 @@ internal static class Program
             ((MenuItem)cards[0].ContextMenu.Items[0]).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             Check(opened == "generated fixture.png" && revealed == opened, "Open and Explorer actions resolve the same decoded path");
             VerifyVault(app, path);
+            VerifyVaultMergeReview();
             VerifyLargeGraph();
         }
         finally
@@ -95,6 +96,63 @@ internal static class Program
         var window = new Window { Width = 1050, Height = 640, Content = graph, ShowActivated = false, ShowInTaskbar = false, Opacity = 0 };
         try { window.Show(); Pump(); graph.SetSelection("domain001/note001.md"); Pump(); }
         finally { window.Close(); }
+        var deep = new List<VaultEntry> { VaultWorkspace.Root };
+        var prefix = "";
+        for (var level = 0; level < 1000; level++)
+        {
+            prefix = prefix.Length == 0 ? "a" : prefix + "/a";
+            deep.Add(new(prefix, "a", true));
+        }
+        graph.SetGraph(deep);
+        var positions = (System.Collections.IDictionary)typeof(VaultGraphView)
+            .GetField("positions", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(graph)!;
+        Check(positions.Count == deep.Count, "Deep Vault branches are all laid out without recursive traversal");
+    }
+
+    private static void VerifyVaultMergeReview()
+    {
+        var folder = Directory.CreateTempSubdirectory("vantage-vault-merge-");
+        try
+        {
+            var local = folder.CreateSubdirectory("local");
+            var incoming = folder.CreateSubdirectory("incoming");
+            foreach (var name in new[] { "a.md", "b.md", "c.md" })
+            {
+                File.WriteAllText(Path.Combine(local.FullName, name), "local " + name);
+                File.WriteAllText(Path.Combine(incoming.FullName, name), "imported " + name);
+            }
+            var archive = Path.Combine(folder.FullName, "source.zip");
+            new VaultWorkspace(incoming.FullName).ExportArchive(archive);
+            var vault = new VaultWorkspace(local.FullName);
+            using var plan = vault.PlanArchiveMerge(archive);
+            var owner = new Window { ShowInTaskbar = false, ShowActivated = false, Opacity = 0 };
+            owner.Show();
+            var type = typeof(VaultPane).Assembly.GetType("CodexControlCenter.App.VaultMergeReviewWindow")!;
+            var review = (Window)Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                null, [owner, plan, null], null)!;
+            try
+            {
+                review.Show(); Pump();
+                var resolution = (ComboBox)type.GetField("resolution", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(review)!;
+                var bulk = (Button)type.GetField("importRemaining", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(review)!;
+                var apply = (Button)type.GetField("apply", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(review)!;
+                resolution.SelectedIndex = 0;
+                bulk.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var choices = (IReadOnlyDictionary<string, VaultMergeChoice>)type.GetProperty("Choices")!.GetValue(review)!;
+                Check(choices.Count == 3 && choices.Values.Count(x => x == VaultMergeChoice.KeepLocal) == 1 &&
+                    choices.Values.Count(x => x == VaultMergeChoice.UseImported) == 2 && apply.IsEnabled,
+                    "Batch conflict choices preserve individual review and require explicit application");
+                Check(File.ReadAllText(Path.Combine(local.FullName, "b.md")) == "local b.md", "Review alone leaves Vault files unchanged");
+                var target = plan.Conflicts.First(c => choices[c.Id] == VaultMergeChoice.UseImported).LocalPath;
+                File.WriteAllText(Path.Combine(local.FullName, target), "new local change");
+                try { vault.ApplyArchiveMerge(plan, choices); throw new InvalidOperationException("Changed Vault was accepted"); }
+                catch (IOException) { }
+                Check(File.ReadAllText(Path.Combine(local.FullName, target)) == "new local change",
+                    "Batch merge refuses an intervening local change");
+            }
+            finally { review.Close(); owner.Close(); }
+        }
+        finally { folder.Delete(true); }
     }
 
     private static void Pump() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
@@ -208,6 +266,17 @@ internal static class Program
                 paused.IsChecked = false; Pump();
                 Check(ledger.Items.OfType<VaultLedgerEntry>().Any(e=>e.Operation=="Read" && e.Detail=="01_RAW/source.md") &&
                     previous == source.Text, "Resume shows a scoped read without changing the reader");
+                var patch = System.Text.Json.JsonSerializer.SerializeToElement(new { threadId="test", turnId="turn",
+                    item=new { type="fileChange", id="multi", status="completed", changes=new[] {
+                        new { path=raw, diff="private diff" }, new { path=wiki, diff="private content" } } } });
+                events.Insert(0,LiveActivityParser.Parse("item/completed",patch,DateTimeOffset.Now)!);
+                Pump();
+                var writes = ledger.Items.OfType<VaultLedgerEntry>().Where(x=>x.Id=="test:item:multi").ToArray();
+                Check(writes.Length==2 && writes.All(x=>!x.Evidence.Contains("private")), "Both paths from one live patch appear without diff bodies");
+                ledger.SelectedItem = writes[1];
+                filter.Text = "Recorded file change";
+                Check(ledger.Items.Count==2 && Equals(ledger.SelectedItem,writes[1]) && previous==source.Text,
+                    "Filtering preserves the second path of a patch without navigating");
                 paused.IsChecked = true;
                 vault.ResetActivityScope();
                 Check(ledger.Items.Count==0, "Session change clears paused Vault activity");

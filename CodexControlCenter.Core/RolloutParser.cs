@@ -141,6 +141,7 @@ public static class RolloutParser
             if ((fileChangeStarted ? status is "failed" or "declined" : status != "completed") ||
                 !TryProperty(item, "changes", out var changes)) return null;
             var entries = new List<string>();
+            var paths = new StringBuilder();
             if (changes.ValueKind == JsonValueKind.Object)
             {
                 foreach (var change in changes.EnumerateObject())
@@ -154,14 +155,19 @@ public static class RolloutParser
             if (entries.Count == 0) return null;
             return new ActivityEvent(eventId, sessionId, kind,
                 entries.Count == 1 ? OneLine(ActivityText.Clean(entries[0], 160), 160) : $"Changed {entries.Count} files",
-                ActivityText.Clean(string.Join("\n\n", entries), 16384), timestamp, turnId);
+                ActivityText.Clean(string.Join("\n\n", entries), 16384), timestamp, turnId)
+                { ChangedPaths = paths.ToString() };
 
             void AddChange(string? path, JsonElement change)
             {
                 if (string.IsNullOrWhiteSpace(path) || change.ValueKind != JsonValueKind.Object) return;
                 var operation = String(change, "type") ?? String(change, "kind");
                 if (TryObject(change, "kind", out var changeKind)) operation = String(changeKind, "type");
-                var entry = $"{operation ?? "change"} {ActivityText.Clean(path, 1024)}";
+                var displayPath = ActivityText.Clean(path, 1024);
+                if (path == displayPath && paths.Length + path.Length + 1 <= 65536 &&
+                    !path.Any(char.IsControl) && Path.IsPathFullyQualified(path))
+                    paths.Append(path).Append('\n');
+                var entry = $"{operation ?? "change"} {displayPath}";
                 var diff = String(change, "diff") ?? String(change, "unified_diff") ?? String(change, "unifiedDiff")
                     ?? String(change, "content");
                 if (!string.IsNullOrEmpty(diff)) entry += "\n" + diff;

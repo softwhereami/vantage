@@ -219,6 +219,7 @@ public partial class MainWindow
     private async Task ReviewSubmissionCoreAsync(bool steer)
     {
         if (_viewModel.SelectedSession is not { } session) return;
+        var reviewedAccount = _viewModel.AccountRevision;
         var reviewedModel = _viewModel.PromptModel?.Id;
         var reviewedEffort = _viewModel.PromptEffort;
         var reviewedAccess = _viewModel.AccessMode;
@@ -238,6 +239,7 @@ public partial class MainWindow
         if (!steer && _viewModel.AccessMode == "Full access"
             && !Confirm("Run this turn with unrestricted file and command access?")) return;
         var applied = steer ? [] : TemplatesForSelectedChat();
+        var reviewedAgentPlan = steer ? null : CurrentAgentPlan;
         var observed = steer ? [] : ObservedForSelectedChat();
         var options = steer ? null : _nextTurnAgentOptions.GetValueOrDefault(session.Id);
         var outbound = DraftWithAgents(draft, applied, observed, options);
@@ -259,9 +261,27 @@ public partial class MainWindow
             _viewModel.ProjectDirectory != reviewedRoot || draft != _viewModel.PromptText ||
             reviewedModel != _viewModel.PromptModel?.Id || reviewedEffort != _viewModel.PromptEffort)
         { _viewModel.ReportStatus("Chat, draft, model or access changed during review. Review again before sending."); return; }
-        if (preview.Decisions.Any(x => x.Included && x.Entry.Video is { } video && !VideoUnchanged(video)))
-        { _viewModel.ReportStatus("A referenced video changed or is unavailable. Remove it or attach it again."); return; }
-        images = DraftImages(session.Id);
+        var videos = preview.Decisions.Where(x => x.Included && x.Entry.Video is not null)
+            .Select(x => x.Entry.Video!).ToArray();
+        if (videos.Length > 0)
+        {
+            var reviewedEntries = ContextWorkspace.DraftEntries.ToArray();
+            var reviewedImages = images;
+            _viewModel.ReportStatus("Checking referenced videos…");
+            foreach (var video in videos)
+                if (!await VideoUnchangedAsync(video))
+                {
+                    _viewModel.ReportStatus("A referenced video changed, is unavailable, or needs verification. Edit or attach it again.");
+                    return;
+                }
+            if (_viewModel.SelectedSession?.Id != session.Id || reviewedAccess != _viewModel.AccessMode ||
+                _viewModel.ProjectDirectory != reviewedRoot || draft != _viewModel.PromptText ||
+                reviewedModel != _viewModel.PromptModel?.Id || reviewedEffort != _viewModel.PromptEffort ||
+                !ContextWorkspace.DraftEntries.SequenceEqual(reviewedEntries) || !DraftImages(session.Id).SequenceEqual(reviewedImages))
+            { _viewModel.ReportStatus("Chat, draft or attachments changed during video verification. Review again before sending."); return; }
+        }
+        if (reviewedAccount!=_viewModel.AccountRevision || !DraftImages(session.Id).SequenceEqual(images))
+        { _viewModel.ReportStatus("Account or images changed. Review this message again.");return; }
         if (images.Length > 0 && (steer || _viewModel.PromptModel is not { SupportsImages: true }))
         {
             _viewModel.ReportStatus(steer ? "Wait for the active turn to finish before sending images."
@@ -269,6 +289,18 @@ public partial class MainWindow
             return;
         }
         if (images.Length == 0 && string.IsNullOrWhiteSpace(draft)) return;
+        if (!steer && !ReferenceEquals(reviewedAgentPlan,CurrentAgentPlan))
+        { _viewModel.ReportStatus("Agent assignments changed during review. Review the message again."); return; }
+        if (reviewedAgentPlan?.PlanItems is { Count: > 0 })
+        {
+            try
+            {
+                if (reviewedAgentPlan.AssignmentBlocker(WidgetPlanStore.Load(session.Id)) is { } blocker)
+                { _viewModel.ReportStatus(blocker); return; }
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException)
+            { _viewModel.ReportStatus($"Could not check the local task plan. {error.Message}"); return; }
+        }
         bool accepted;
         if (images.Length > 0) _sendingImages.Add(session.Id);
         try
@@ -402,7 +434,10 @@ public partial class MainWindow
         PaletteEntry Tab(string title, TabItem tab) => Cmd(title, () => ShowTool(tab));
         return [
             Cmd("Settings", () => Settings_Click(this, new RoutedEventArgs()), "F8"),
-            Cmd("Jimmy · manual bridge", ShowJimmy),
+            Cmd("Jimmy · ChatGPT Dot", ShowJimmy),
+            Cmd("Party · host or join a private session", ShowParty),
+            Cmd("Connect account panes", ShowAccountBridge),
+            Cmd("Prompt queue and recipes", ShowPromptQueue),
             Cmd("Project preset and tasks", ShowProjectPreset),
             new("Copy recent local evidence into protected history", async () =>
             {
@@ -482,12 +517,14 @@ public partial class MainWindow
             await _viewModel.ForkAsync(source);
     }
 
-    private async void Checkpoints_Click()
+    private void Checkpoints_Click() =>
+        ShowCheckpoints(new FileCheckpointStore(Path.Combine(CodexPaths.AppData, "checkpoints"),
+            bytes => ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser),
+            bytes => ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser)));
+
+    private void ShowCheckpoints(FileCheckpointStore store)
     {
         if (_viewModel.SelectedSession is not { } session || _viewModel.ProjectDirectory is not { } root) return;
-        var store = new FileCheckpointStore(Path.Combine(CodexPaths.AppData, "checkpoints"),
-            bytes => ProtectedData.Protect(bytes, null, DataProtectionScope.CurrentUser),
-            bytes => ProtectedData.Unprotect(bytes, null, DataProtectionScope.CurrentUser));
         var sets = new ComboBox { DisplayMemberPath = "Name", Margin = new Thickness(0, 7, 0, 7) };
         var files = new ListBox { Height = 165, DisplayMemberPath = "Path" };
         var detail = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
@@ -495,23 +532,37 @@ public partial class MainWindow
         var compare = new Button { Content = "Compare selected file…", IsEnabled = false,
             HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
         var other = new ComboBox { Margin = new Thickness(0,5,0,0), ToolTip = "Compare against another saved checkpoint or current disk" };
-        var content = new StackPanel { Children = { create, sets, files, detail, other, compare } };
-        var dialog = LocalDialog("File checkpoints", "Restore selected file…", content);
-        var comparing = false;
+        var restore = new Button { Content = "Restore selected file…", IsEnabled = false, Margin = new Thickness(6,6,0,0) };
+        var refresh = new Button { Content = "Refresh", Margin = new Thickness(6,6,0,0) };
+        var actions = new WrapPanel { Children = { compare, refresh, restore } };
+        var content = new StackPanel { Children = { create, sets, files, detail, other, actions } };
+        var dialog = LocalDialog("File checkpoints", "", content);
+        AutomationProperties.SetName(sets,"Saved checkpoint");
+        AutomationProperties.SetName(files,"Checkpoint files");
+        AutomationProperties.SetName(other,"Compare against");
+        var committing = false;
+        dialog.Closing += (_,e) => { if (committing) e.Cancel = true; };
 
         async Task List()
         {
             try
             {
+                refresh.IsEnabled = create.IsEnabled = false;
+                var prior = (sets.SelectedItem as CheckpointInfo)?.Id;
+                sets.ItemsSource = null;
                 var entries = await Task.Run(() => store.List(root));
-                sets.ItemsSource = entries; sets.SelectedIndex = 0;
+                sets.ItemsSource = entries;
+                sets.SelectedItem = entries.FirstOrDefault(x => x.Id == prior) ?? entries.FirstOrDefault();
+                if (entries.Count == 0) detail.Text = "Choose files to save your first checkpoint.";
                 other.Items.Clear(); other.Items.Add("Compare with disk");
                 foreach (var entry in entries) other.Items.Add(new ComboBoxItem { Content = entry.Name, Tag = entry });
                 other.SelectedIndex = 0;
             }
             catch (Exception ex) { detail.Text = ex.Message; }
+            finally { refresh.IsEnabled = create.IsEnabled = true; }
         }
         dialog.Loaded += async (_, _) => await List();
+        refresh.Click += async (_, _) => await List();
         sets.SelectionChanged += async (_, _) =>
         {
             files.ItemsSource = null;
@@ -529,15 +580,15 @@ public partial class MainWindow
         };
         files.SelectionChanged += (_, _) =>
         {
-            compare.IsEnabled = !comparing && files.SelectedItem is CheckpointPreview { State: not "Unsupported" };
+            compare.IsEnabled = files.SelectedItem is CheckpointPreview { State: not "Unsupported" };
+            restore.IsEnabled = files.SelectedItem is CheckpointPreview { State: "Changed", CurrentHash: not null };
             if (files.SelectedItem is CheckpointPreview item)
                 detail.Text = $"Current state: {item.State}. Restore changes the existing file only.";
         };
         compare.Click += async (_, _) =>
         {
             if (sets.SelectedItem is not CheckpointInfo checkpoint || files.SelectedItem is not CheckpointPreview item) return;
-            comparing = true;
-            compare.IsEnabled = false;
+            content.IsEnabled = false;
             try
             {
                 var against = (other.SelectedItem as ComboBoxItem)?.Tag as CheckpointInfo;
@@ -584,17 +635,13 @@ public partial class MainWindow
                 }
             }
             catch (Exception ex) { detail.Text = ex.Message; }
-            finally
-            {
-                comparing = false;
-                compare.IsEnabled = files.SelectedItem is CheckpointPreview { State: not "Unsupported" };
-            }
+            finally { content.IsEnabled = true; }
         };
         create.Click += async (_, _) =>
         {
             var picker = new Microsoft.Win32.OpenFileDialog { InitialDirectory = root, Multiselect = true, Title = "Select project text files" };
             if (picker.ShowDialog(dialog) != true) return;
-            create.IsEnabled = false;
+            content.IsEnabled = false;
             try
             {
                 if (_viewModel.SelectedSession?.Id != session.Id || _viewModel.ProjectDirectory != root) return;
@@ -606,55 +653,78 @@ public partial class MainWindow
                 var artifacts = ReportedArtifacts.Extract(_viewModel.ChatEvents).Take(8).Select(x => Path.GetFileName(x.Path)).ToArray();
                 var checkpoint = await Task.Run(() => store.Create(root, name, picker.FileNames));
                 _viewModel.RecordLocal("Checkpoint", "File checkpoint saved", $"{checkpoint.Id} · {checkpoint.FileCount} files\nLoaded evidence at capture\n{evidence}\nReported outputs · {string.Join(", ",artifacts)}", session.Id);
+                sets.SelectedItem = null;
                 await List();
             }
             catch (Exception ex) { detail.Text = ex.Message; }
-            finally { create.IsEnabled = true; }
+            finally { content.IsEnabled = true; }
         };
-        if (dialog.ShowDialog() != true || _viewModel.SelectedSession?.Id != session.Id
-            || sets.SelectedItem is not CheckpointInfo selectedCheckpoint
-            || files.SelectedItem is not CheckpointPreview { State: "Changed", CurrentHash: { } expected } selectedFile) return;
-        bool Ready()
+        restore.Click += async (_, _) =>
         {
-            if (_viewModel.SelectedSession?.Id == session.Id && _viewModel.ProjectDirectory == root &&
-                !_viewModel.HasActiveControlWork && !EditorPaneControl.HasUnsavedChanges &&
-                !EditorPaneControl.IsPathOpen(Path.Combine(root,selectedFile.Path))) return true;
-            _viewModel.ReportStatus("Return to the original chat, finish active work, save edits and close the target file before restoring.");
-            return false;
-        }
-        if (!Ready()) return;
-        try
-        {
-            var review = await Task.Run(() => store.ReviewRestore(root,selectedCheckpoint.Id,selectedFile));
-            if (!IsActive || !Ready()) return;
-            var current = review.CurrentText!;
-            int first = 0;
-            while (first < current.Length && first < review.SavedText.Length && current[first] == review.SavedText[first]) first++;
-            int start = Math.Max(0,first-180);
-            var form = new StackPanel();
-            form.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap,
-                Text = $"{selectedFile.Path}\nRestore {selectedCheckpoint.Name} after saving a recovery checkpoint. Only this file will be replaced.\nExcerpts around the first difference at character {first+1}." });
-            void Excerpt(string heading,string text)
+            if (sets.SelectedItem is not CheckpointInfo selectedCheckpoint
+                || files.SelectedItem is not CheckpointPreview { State: "Changed", CurrentHash: { } expected } selectedFile) return;
+            bool Ready()
             {
-                form.Children.Add(new TextBlock { Text = heading, Margin = new Thickness(0,6,0,2) });
-                var body = new TextBox { IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
-                    Text = (start == 0 ? "" : "…") + text.Substring(start,Math.Min(1200,text.Length-start)) +
-                        (text.Length-start > 1200 ? "…" : ""), Height = Math.Clamp((ActualHeight-340)/2,65,145),
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-                AutomationProperties.SetName(body,heading);
-                form.Children.Add(body);
+                if (_viewModel.SelectedSession?.Id == session.Id && _viewModel.ProjectDirectory == root &&
+                    !_viewModel.HasActiveControlWork && !EditorPaneControl.HasUnsavedChanges &&
+                    !EditorPaneControl.IsPathOpen(Path.Combine(root,selectedFile.Path))) return true;
+                detail.Text = "Return to the original chat, finish active work, save edits and close the target file before restoring.";
+                return false;
             }
-            Excerpt("Current on disk",current);
-            Excerpt("After restore",review.SavedText);
-            if (LocalDialog("Review checkpoint restore","Save recovery and restore",form).ShowDialog() != true || !Ready()) return;
-            var backup = await Task.Run(() => store.SaveBeforeRestore(root,selectedCheckpoint.Id,selectedFile));
             if (!Ready()) return;
-            var result = await Task.Run(() => store.Restore(root, selectedCheckpoint.Id, selectedFile.Path, expected,selectedFile.SavedHash));
-            _viewModel.RecordLocal(result == CheckpointRestore.Restored ? "Checkpoint" : "Conflict",
-                $"Restore {result.ToString().ToLowerInvariant()}", $"{selectedFile.Path}\nRecovery checkpoint · {backup.Id}", session.Id);
-            _viewModel.ReportStatus($"Checkpoint restore · {result} · recovery saved as {backup.Name}");
-        }
-        catch (Exception ex) { _viewModel.ReportStatus($"Checkpoint unavailable: {ex.Message}"); }
+            content.IsEnabled = false;
+            try
+            {
+                var review = await Task.Run(() => store.ReviewRestore(root,selectedCheckpoint.Id,selectedFile));
+                if (!dialog.IsVisible || !Ready()) return;
+                var current = review.CurrentText!;
+                int first = 0;
+                while (first < current.Length && first < review.SavedText.Length && current[first] == review.SavedText[first]) first++;
+                int start = Math.Max(0,first-180);
+                var form = new StackPanel();
+                form.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap,
+                    Text = $"{selectedFile.Path}\nRestore {selectedCheckpoint.Name} after saving a recovery checkpoint. Only this file will be replaced.\nExcerpts around the first difference at character {first+1}." });
+                void Excerpt(string heading,string text)
+                {
+                    form.Children.Add(new TextBlock { Text = heading, Margin = new Thickness(0,6,0,2) });
+                    var body = new TextBox { IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
+                        Text = (start == 0 ? "" : "…") + text.Substring(start,Math.Min(1200,text.Length-start)) +
+                            (text.Length-start > 1200 ? "…" : ""), Height = Math.Clamp((ActualHeight-340)/2,65,145),
+                        VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+                    AutomationProperties.SetName(body,heading);
+                    form.Children.Add(body);
+                }
+                Excerpt("Current on disk",current);
+                Excerpt("After restore",review.SavedText);
+                form.Children.Add(new TextBlock { TextWrapping = TextWrapping.Wrap,
+                    Text = "Avoid external edits. If another version arrives during replacement, a local .recovery file may remain beside the target." });
+                var confirmation = LocalDialog("Review checkpoint restore","Save recovery and restore",form);
+                confirmation.Owner = dialog;
+                if (confirmation.ShowDialog() != true || !Ready()) return;
+                committing = true;
+                var backup = await Task.Run(() => store.SaveBeforeRestore(root,selectedCheckpoint.Id,selectedFile));
+                if (!Ready()) return;
+                var result = await Task.Run(() => store.Restore(root, selectedCheckpoint.Id, selectedFile.Path, expected,selectedFile.SavedHash));
+                _viewModel.RecordLocal(result == CheckpointRestore.Restored ? "Checkpoint" : "Conflict",
+                    $"Restore {result.ToString().ToLowerInvariant()}", $"{selectedFile.Path}\nRecovery checkpoint · {backup.Id}", session.Id);
+                _viewModel.ReportStatus($"Checkpoint restore · {result} · recovery saved as {backup.Name}");
+                if (result == CheckpointRestore.Restored)
+                {
+                    committing = false;
+                    dialog.Close();
+                }
+                else detail.Text = $"Restore stopped · {result}. Refresh and review the file again.";
+            }
+            catch (CheckpointRecoveryException ex)
+            {
+                _viewModel.RecordLocal("Conflict","Review the displaced file",ex.Message,session.Id);
+                detail.Text = ex.Message;
+                WorkbenchDialogChrome.Notice(dialog,"Check the restored file",ex.Message);
+            }
+            catch (Exception ex) { detail.Text = $"Restore stopped. {ex.Message}"; }
+            finally { committing = false; content.IsEnabled = true; }
+        };
+        dialog.ShowDialog();
     }
 
     private async Task QuickOpenAsync()

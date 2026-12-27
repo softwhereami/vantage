@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('win-x64','win-x64-v2','win-x64-v3','win-x64-v4','win-x64-v4.1','win-x64-v5','win-x64-v6','win-x64-v6.1','win-x64-v6.2','win-x64-v6.3','win-x64-v6.4','win-x64-v6.5','win-x64-v6.6','win-x64-v6.7','win-x64-v6.8','win-x64-v6.9','win-x64-v6.10','win-x64-v6.11','win-x64-v6.12','win-x64-v6.13','win-x64-v6.14','Vantage-0.6.15-win-x64','Vantage-0.6.16-win-x64','Vantage-0.6.17-win-x64','Vantage-0.6.18-win-x64')][string]$ReleaseName = 'Vantage-0.6.18-win-x64',
+    [ValidateSet('win-x64','win-x64-v2','win-x64-v3','win-x64-v4','win-x64-v4.1','win-x64-v5','win-x64-v6','win-x64-v6.1','win-x64-v6.2','win-x64-v6.3','win-x64-v6.4','win-x64-v6.5','win-x64-v6.6','win-x64-v6.7','win-x64-v6.8','win-x64-v6.9','win-x64-v6.10','win-x64-v6.11','win-x64-v6.12','win-x64-v6.13','win-x64-v6.14','Vantage-0.6.15-win-x64','Vantage-0.6.16-win-x64','Vantage-0.6.17-win-x64','Vantage-0.6.18-win-x64','Vantage-0.6.19-win-x64','Vantage-0.6.20-win-x64')][string]$ReleaseName = 'Vantage-0.6.20-win-x64',
     [switch]$Update, [switch]$Startup, [switch]$NoStartup, [switch]$DesktopShortcut
 )
 

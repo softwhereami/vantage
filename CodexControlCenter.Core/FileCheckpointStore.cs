@@ -9,6 +9,12 @@ public sealed record CheckpointPreview(string Path, string SavedHash, string? Cu
 public sealed record CheckpointComparison(string SavedText, string? CurrentText);
 public enum CheckpointRestore { Restored, Conflict, Missing, Unsupported }
 
+public sealed class CheckpointRecoveryException(string path, Exception? inner = null)
+    : IOException($"A concurrent change or cleanup problem occurred during replacement. Check the target and the local recovery file before continuing. Recovery path: {path}", inner)
+{
+    public string RecoveryPath { get; } = path;
+}
+
 public sealed class FileCheckpointStore(string storageDirectory,
     Func<byte[], byte[]>? protect = null, Func<byte[], byte[]>? unprotect = null)
 {
@@ -192,13 +198,33 @@ public sealed class FileCheckpointStore(string storageDirectory,
                 _ = SafePath(projectRoot, full);
                 if (!File.Exists(full)) return CheckpointRestore.Missing;
                 if (Hash(ReadText(full)) != expectedCurrentHash) return CheckpointRestore.Conflict;
-                // Replace requires an existing destination. The UI has already saved
-                // a verified recovery checkpoint for the reviewed version.
-                File.Replace(temp, full, null);
-                return CheckpointRestore.Restored;
+                return ReplaceReviewedFile(temp, full, expectedCurrentHash);
             }
             finally { if (File.Exists(temp)) File.Delete(temp); }
         }
         catch (InvalidDataException) { return CheckpointRestore.Unsupported; }
+    }
+
+    // Another program can swap the destination between the last read and Replace.
+    // Inspect the displaced version itself. Never roll back over another writer.
+    internal static CheckpointRestore ReplaceReviewedFile(string temp, string full, string expectedHash)
+    {
+        var displaced = full + "." + Guid.NewGuid().ToString("N") + ".recovery";
+        try
+        {
+            File.Replace(temp,full,displaced);
+            if ((File.GetAttributes(displaced) & FileAttributes.ReparsePoint) == 0 &&
+                Hash(ReadText(displaced)) == expectedHash)
+            {
+                File.Delete(displaced);
+                return CheckpointRestore.Restored;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            if (!File.Exists(displaced)) throw;
+            throw new CheckpointRecoveryException(displaced,ex);
+        }
+        throw new CheckpointRecoveryException(displaced);
     }
 }

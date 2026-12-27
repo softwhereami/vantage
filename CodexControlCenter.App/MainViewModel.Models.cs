@@ -106,6 +106,8 @@ public sealed partial class MainViewModel
     private void AccountChanged()
     {
         _accountRevision++;
+        _sessionCatalogs.Clear();
+        Changed(nameof(AccountRevision));
         AccountUsage = null;
         AccountLimits = "Waiting for account limits.";
         Changed(nameof(AccountUsage));

@@ -33,7 +33,7 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <ApplicationIcon>Assets\Workbench.ico</ApplicationIcon>
-    <Version>0.6.18</Version>
+    <Version>0.6.20</Version>
     <Product>Vantage</Product>
     <Title>Vantage</Title>
     <Description>Vantage · Codex operations</Description>
