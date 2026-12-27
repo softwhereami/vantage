@@ -242,7 +242,43 @@ internal static class Program
         var tree = Descendants((TabItem)main.FindName("OperationsTab")).OfType<TreeView>().FirstOrDefault()
             ?? Descendants(main).OfType<TreeView>().Single(x => System.Windows.Automation.AutomationProperties.GetName(x).StartsWith("Execution map"));
         Check(tree.Items.Count == 1 && ((TreeViewItem)tree.Items[0]).Items.Count == 1, "Recorded execution grouped by actual thread and turn");
+        var rail = (Panel)main.FindName("DestinationRail");
+        rail.Children.OfType<Button>().Single(b => b.Tag as string == "profiles").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        var dashboard = Descendants(main).OfType<AgentProfilesPane>().Single(p => p.IsVisible);
+        Check(tabs.SelectedItem == main.FindName("ProfilesTab") && ((Grid)main.FindName("DevelopmentView")).IsVisible &&
+              ((FrameworkElement)dashboard.FindName("ParentHeader")).IsVisible &&
+              ((FrameworkElement)dashboard.FindName("ActivityPanel")).IsVisible && model.ChildAgents.Count == 0,
+              "AGENTS rail opens parent metrics in the main workspace without any agents");
+        ((TabControl)main.FindName("InspectorTabs")).SelectedItem = main.FindName("AgentsTab");
+        Pump();
+        var inspector = (AgentStationPanel)main.FindName("InspectorAgents");
+        Check(inspector.IsVisible && Descendants(inspector).OfType<Button>().Count() >= 3,
+              "Telemetry AGENTS exposes Studio, template and execution actions without children");
+        Descendants(inspector).OfType<Button>().Single(b => b.Tag as string == "new").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Pump();
+        Check(((FrameworkElement)dashboard.FindName("Editor")).IsVisible, "Inspector opens template creation in the main workspace");
+        Call(dashboard,"CancelTemplate_Click",dashboard,new RoutedEventArgs());
+        var vault = (VaultPane)Activator.CreateInstance(typeof(VaultPane), Private, null,
+            [new VaultWorkspace(root.CreateSubdirectory("testVault").FullName)], null)!;
+        ((TabItem)main.FindName("VaultTab")).Content = vault;
+        void Navigate(string key)
+        {
+            rail.Children.OfType<Button>().Single(b => b.Tag as string == key).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Pump();
+        }
+        Navigate("vault");
+        var index = (ContentControl)main.FindName("VaultIndexHost");
+        var projects = (FrameworkElement)main.FindName("ProjectIndexHost");
+        Check(vault.IsVisible && index.IsVisible && index.Content == vault.FindName("BranchIndex") && !projects.IsVisible,
+            "Vault uses TREE for its branch index");
+        Navigate("git");
+        Check(tabs.SelectedItem == main.FindName("GitTab") && projects.IsVisible && index.Content == null &&
+            tabs.Items.OfType<TabItem>().Count(t => t.Visibility == Visibility.Visible) == 4,
+            "Git restores project files and reuses the fourth center tab");
+        Call(main,"OpenOperations","Execution"); Pump();
         var child = session with { Id = Guid.NewGuid().ToString(), ParentThreadId = session.Id, IsSubagent=true, AgentRole="Verifier",AgentNickname="Example" };
+        store.RecordLocalAsync(new("child-task",child.Id,"UserMessage","You","Check desktop layout",DateTimeOffset.Now,"first-turn"),default).GetAwaiter().GetResult();
         store.RecordLocalAsync(new("child-response",child.Id,"AgentMessage","Agent","result for first only",DateTimeOffset.Now,"first-turn"),default).GetAwaiter().GetResult();
         model.ChildAgents.Add(child);
         Call(model,"AddObservation",new ActivityEvent("assignment",session.Id,"SubAgentActivity","Subagent started",child.Id,DateTimeOffset.Now,"tested"),true);
@@ -251,6 +287,16 @@ internal static class Program
         var studio = Descendants(main).OfType<AgentProfilesPane>().Single(p => p.IsVisible);
         var observed = (ListBox)studio.FindName("ObservedAgents");
         Check(observed.Items.Count == 1, "Agent Studio displays the owning chat's observed child");
+        observed.SelectedIndex=0; Pump();
+        var taskSummary = (TextBlock)studio.FindName("TaskSummary");
+        Wait(() => taskSummary.Text == "Check desktop layout");
+        Check(((Canvas)studio.FindName("Network")).Children.OfType<Button>().Any(b => b.Tag as string == child.Id),
+            "Agent dashboard loads the recorded request and the correct network node");
+        var templates = (ListBox)studio.FindName("Profiles");
+        int countBefore = templates.Items.Count;
+        Call(studio,"New_Click",studio,new RoutedEventArgs());
+        Call(studio,"CancelTemplate_Click",studio,new RoutedEventArgs());
+        Check(templates.Items.Count == countBefore, "Canceling template creation leaves no placeholder");
         observed.SelectedIndex=0; Pump();
         Call(studio,"InspectWork_Click",studio,new RoutedEventArgs());
         Wait(() => ((TextBox)studio.FindName("WorkSummary")).Text.Contains("result for first only"));
@@ -300,6 +346,12 @@ internal static class Program
         Check(((TreeViewItem)((TreeViewItem)tree.Items[0]).Items[0]).Items[0] is TreeViewItem { Tag:MainViewModel.AgentActivityRow },
             "Filtered tool retains the recorded parent chain");
         search.Text = ""; Pump();
+        Call(main,"ShowProfiles"); Pump();
+        var nestedButton = ((Canvas)studio.FindName("Network")).Children.OfType<Button>().Single(b => b.Tag as string == nested.Id);
+        nestedButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+        Check(((TextBlock)studio.FindName("ObservedIdentity")).Text.Contains(nested.Id) && model.SelectedSession?.Id == session.Id,
+            "Selecting a nested network node changes the inspector without retargeting the chat");
+        Call(main,"OpenOperations","Execution"); Pump();
         catalog.SetValue(model,Array.Empty<SessionInfo>());
         var pause = Descendants(ops).OfType<CheckBox>().Single(x => x.Content?.ToString() == "Pause");
         pause.IsChecked = true;
@@ -307,7 +359,9 @@ internal static class Program
         Check(pause.IsChecked == false && !detail.Text.Contains("result for first only") && tree.Items.Count == 0,
             "Changing chats clears paused operations and prior child details");
         Call(main,"ShowProfiles"); Pump();
-        Check(observed.Items.Count == 0, "Agent Studio removes child rows after a chat switch");
+        Check(observed.Items.Count == 0 && !((Canvas)studio.FindName("Network")).Children.OfType<Button>().Any(b => b.Tag is string) &&
+            ((FrameworkElement)studio.FindName("ParentHeader")).IsVisible && taskSummary.Text != "Check desktop layout",
+            "Chat switch restores parent overview without stale child activity");
         model.SelectedSession = all[0]; Pump();
         Call(main,"ShowTool",main.FindName("ConversationTab"));
         Call(main,"SetPaneCount",1); Pump();
@@ -1043,7 +1097,7 @@ internal static class Program
         {
             catalog.SetValue(model,original);
             Call(model,"RefreshChildAgents");
-            connection.DisposeAsync().AsTask().GetAwaiter().GetResult();
+            DisposeFixture(connection);
         }
     }
 
@@ -1092,7 +1146,15 @@ internal static class Program
             Wait(() => process.HasExited && !panel.IsVisible);
             Check(process.ExitCode == 0 && !connection.HasPendingRequests, "Owned connection received original RPC ID and both answer IDs");
         }
-        finally { connection.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        finally { DisposeFixture(connection); }
+    }
+
+    private static void DisposeFixture(CodexAppServerConnection connection)
+    {
+        // Let the protocol reader finish its dispatcher continuations during shutdown.
+        var disposal = connection.DisposeAsync().AsTask();
+        Wait(() => disposal.IsCompleted);
+        disposal.GetAwaiter().GetResult();
     }
 
     private static void Pump() => Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);

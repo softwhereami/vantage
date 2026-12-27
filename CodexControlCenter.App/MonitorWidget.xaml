@@ -70,7 +70,10 @@
                 </Grid>
             </TabItem>
             <TabItem Header="AGENTS">
-                <ListBox ItemsSource="{Binding ChildAgentActivity}" AutomationProperties.Name="Subagents">
+                <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="2*"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                <local:AgentStationPanel x:Name="MonitorAgents"/>
+                <ListBox Grid.Row="1" ItemsSource="{Binding ChildAgentActivity}" AutomationProperties.Name="Subagents">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <Button Tag="{Binding Session}" Click="Agent_Click" Style="{StaticResource QuietButton}"
@@ -90,6 +93,7 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
+                </Grid>
             </TabItem>
             <TabItem Header="USAGE">
                 <ContentControl x:Name="MonitorUsage"/>

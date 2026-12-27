@@ -13,7 +13,7 @@ public sealed record AppServerRequest(JsonElement Id, string Method, JsonElement
 public sealed record CodexModel(string Id, string Name, IReadOnlyList<string> Efforts)
 {
     public bool SupportsImages { get; init; }
-    public string DisplayLabel => SupportsImages ? $"{Name} · Images" : Name;
+    public string DisplayLabel => Name;
     public override string ToString() => Name;
 }
 
