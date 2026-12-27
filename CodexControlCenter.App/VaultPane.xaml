@@ -3,45 +3,73 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:CodexControlCenter.App"
              Foreground="{DynamicResource Ink}" PreviewKeyDown="Vault_PreviewKeyDown">
-    <Grid Background="{DynamicResource Panel}">
+    <UserControl.Resources>
+        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Margin" Value="2"/>
+            <Setter Property="Padding" Value="5,3"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="MinHeight" Value="25"/>
+        </Style>
+    </UserControl.Resources>
+    <Grid Background="{DynamicResource CoordinateGrid}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Background="{DynamicResource Panel}">
-        <WrapPanel Margin="10,8,10,4" x:Name="WorkspaceActions" TextElement.FontFamily="{DynamicResource TechFont}">
-            <Button Content="New branch" Click="NewBranch" Margin="0,0,6,4" x:Name="NewBranchButton"/>
-            <Button Content="New note" Click="NewNote" Margin="0,0,6,4"/>
-            <Button Content="Prepare learning draft" Click="PrepareLearningDraft" Margin="0,0,6,4"
-                    ToolTip="Select a RAW or WIKI Markdown file to prepare an editable sourced draft for the next layer."/>
-            <Button Content="Import file" Click="ImportFile" Margin="0,0,6,4"/>
-            <Button Content="Export…" Click="ShowExportMenu" Margin="0,0,6,4"/>
-            <Button x:Name="GitHubSignInButton" Content="GitHub sign in" Click="SignInToGitHub" Margin="0,0,6,4"/>
-            <Button x:Name="OpenGitHubLinkButton" Content="Open GitHub link" Click="OpenGitHubLink" Margin="0,0,6,4"/>
-            <Button Content="Merge ZIP" Click="MergeArchive" Margin="0,0,6,4"/>
-            <Button x:Name="DeleteBranchButton" Content="Delete branch…" Click="DeleteBranch"
-                    Margin="0,0,6,4" ToolTip="Move the selected branch and its contents to Vault Recovery"/>
-            <Button x:Name="UndoButton" Content="Undo" Click="UndoVault" IsEnabled="False" Margin="0,0,6,4"/>
-            <Button Content="Reload" Click="ReloadVault" Margin="0,0,10,4"/>
-            <TextBox x:Name="VaultQuery" Width="148" Height="31" Padding="6,3" FontFamily="{DynamicResource TechFont}" Margin="0,0,4,4" MaxLength="160"
-                     AutomationProperties.Name="Find a Vault note" ToolTip="Find notes by title or tag" KeyDown="VaultSearch_KeyDown"/>
-            <Button x:Name="VaultSearchButton" Content="Search notes" Click="VaultSearch_Click" Margin="0,0,0,4"/>
-        </WrapPanel>
-        </Border>
+        <StackPanel x:Name="WorkspaceActions" Margin="2,2,2,0">
+            <UniformGrid Rows="1">
+                <Button Content="+ NOTE" Click="NewNote" Style="{StaticResource PrimaryButton}" Margin="2" Padding="3,2"/>
+                <Button Content="IMPORT" Click="ImportFile"/>
+                <Button Content="EXPORT ▾" Click="ShowExportMenu"/>
+                <Button x:Name="UndoButton" Content="UNDO" Click="UndoVault" IsEnabled="False"/>
+                <ToggleButton x:Name="MoreActions" Content="MORE ▾" Margin="2" Padding="2" FontSize="12"/>
+            </UniformGrid>
+            <WrapPanel Background="{DynamicResource Panel}">
+                <WrapPanel.Style>
+                    <Style TargetType="WrapPanel">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsChecked, ElementName=MoreActions}" Value="True">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </WrapPanel.Style>
+                <Button Content="Prepare learning draft" Click="PrepareLearningDraft"
+                        ToolTip="Prepare a sourced draft from the selected RAW or WIKI file."/>
+                <Button Content="Merge ZIP" Click="MergeArchive"/>
+                <Button x:Name="GitHubSignInButton" Content="GitHub sign in" Click="SignInToGitHub"/>
+                <Button x:Name="OpenGitHubLinkButton" Content="Open GitHub link" Click="OpenGitHubLink"/>
+                <Button x:Name="DeleteBranchButton" Content="Delete branch…" Click="DeleteBranch"
+                        Foreground="{DynamicResource Danger}" ToolTip="Move the selected branch and its contents to Vault Recovery"/>
+            </WrapPanel>
+        </StackPanel>
 
-        <Grid Grid.Row="1">
+        <Grid Grid.Row="1" x:Name="VaultBody">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="190" MinWidth="126"/>
-                <ColumnDefinition Width="4"/>
-                <ColumnDefinition Width="*" MinWidth="190"/>
+                <ColumnDefinition x:Name="IndexColumn" Width="190" MinWidth="126"/>
+                <ColumnDefinition x:Name="IndexDivider" Width="4"/>
+                <ColumnDefinition x:Name="MapColumn" Width="*"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition x:Name="ReaderColumn" Width="0"/>
             </Grid.ColumnDefinitions>
 
-            <DockPanel Margin="8,4,0,5">
-                <TextBlock DockPanel.Dock="Top" Margin="7,3,0,8" Text="BRANCH INDEX" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Muted}"/>
+            <DockPanel x:Name="BranchIndex" Margin="1,4,1,3" Background="{DynamicResource CoordinateGrid}">
+                <StackPanel DockPanel.Dock="Top" x:Name="IndexActions" Background="{DynamicResource Panel}" Margin="0,0,0,6">
+                    <DockPanel Margin="3,1,2,4">
+                        <Button Content="↻" DockPanel.Dock="Right" Click="ReloadVault" Width="26" ToolTip="Reload Vault" AutomationProperties.Name="Reload Vault"/>
+                        <TextBlock Text="BRANCH INDEX" VerticalAlignment="Center" Style="{StaticResource SectionLabel}"/>
+                    </DockPanel>
+                    <DockPanel>
+                        <Button x:Name="VaultSearchButton" DockPanel.Dock="Right" Content="Find" Click="VaultSearch_Click" AutomationProperties.Name="Search notes"/>
+                        <TextBox x:Name="VaultQuery" Padding="5,3" Margin="2" MaxLength="160" MinHeight="26"
+                                 ToolTip="Search notes by title or tag" AutomationProperties.Name="Find a Vault note" KeyDown="VaultSearch_KeyDown"/>
+                    </DockPanel>
+                    <Button x:Name="NewBranchButton" Content="+ Branch" Click="NewBranch"/>
+                    <Button x:Name="RenameButton" Content="Rename…" Click="RenameSelected" ToolTip="Rename selection (F2)"/>
+                </StackPanel>
                 <Grid>
                 <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                 <TreeView x:Name="Explorer" FontFamily="{DynamicResource TechFont}" Background="Transparent" BorderThickness="0"
@@ -60,10 +88,10 @@
                 </StackPanel>
                 </Grid>
             </DockPanel>
-            <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" ResizeBehavior="PreviousAndNext"
+            <GridSplitter x:Name="IndexSplitter" Grid.Column="1" HorizontalAlignment="Stretch" ResizeBehavior="PreviousAndNext"
                           AutomationProperties.Name="Resize Vault explorer"/>
 
-            <local:ConsoleFrame Grid.Column="2" BorderBrush="{DynamicResource FrameLine}" BorderThickness="1" Padding="3" Margin="3,4" Background="{DynamicResource Canvas}">
+            <local:ConsoleFrame x:Name="MapFrame" Grid.Column="2" BorderBrush="{DynamicResource FrameLine}" BorderThickness="1" Padding="3" Margin="3,4" Background="{DynamicResource Canvas}">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -71,20 +99,22 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Background="{DynamicResource Panel}">
-                <DockPanel Margin="9,6" LastChildFill="True">
-                    <Button DockPanel.Dock="Right" Content="Reset view" Click="ResetGraph" Margin="6,0,0,0"/>
-                    <Button DockPanel.Dock="Right" x:Name="RenameButton" Content="Rename…" Click="RenameSelected"
-                            Margin="6,0,0,0" ToolTip="Rename the selected Vault item (F2 in Explorer)"/>
-                    <StackPanel>
-                        <TextBlock Text="RELATIONSHIPS" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Accent}"/>
-                        <TextBlock x:Name="BranchPath" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                   FontFamily="Consolas" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
-                    </StackPanel>
+                <DockPanel Margin="5,3">
+                    <WrapPanel DockPanel.Dock="Right">
+                        <Button x:Name="OrbitButton" Content="Pause" Click="ToggleOrbits"
+                                IsEnabled="{DynamicResource {x:Static SystemParameters.ClientAreaAnimationKey}}"
+                                ToolTip="Pause or resume orbits. Hovering also pauses motion."/>
+                        <Button Content="Frame" Click="FrameGraph" ToolTip="Frame selected (period)"/>
+                        <Button Content="Reset" Click="ResetGraph" ToolTip="Reset camera (Home)"/>
+                    </WrapPanel>
+                    <TextBlock x:Name="BranchPath" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               FontFamily="{DynamicResource TechFont}" Foreground="{DynamicResource Phosphor}"/>
                 </DockPanel>
                 </Border>
                 <local:VaultGraphView Grid.Row="1" x:Name="Graph" AutomationProperties.Name="Vault hierarchy graph"
-                                      AutomationProperties.HelpText="Right-drag or use arrow keys to orbit the floor grid. Use plus and minus to zoom or Home to reset. Use the explorer to select nodes."/>
-                <StackPanel Grid.Row="2" Margin="6,5">
+                                      AutomationProperties.HelpText="Drag the middle or right mouse button to orbit. Hold Shift to pan or Ctrl to zoom. Press period to frame the selection and Home to reset. Numpad 1, 3 and 7 set front, side and top views. Numpad 5 switches projection."/>
+                <ScrollViewer x:Name="GraphFooter" Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="6,5">
                     <UniformGrid Rows="1" TextElement.FontFamily="{DynamicResource TechFont}" ToolTip="Files under the 01_RAW, 02_WIKI and 03_VAULT folders in the loaded graph.">
                         <Border BorderBrush="{DynamicResource FrameLine}" BorderThickness="1" Padding="3,5">
                             <TextBlock x:Name="RawCount" HorizontalAlignment="Center" Foreground="{DynamicResource Muted}"/>
@@ -96,9 +126,12 @@
                             <TextBlock x:Name="VaultCount" HorizontalAlignment="Center" Foreground="{DynamicResource Accent}"/>
                         </Border>
                     </UniformGrid>
-                    <TextBlock x:Name="GraphInfo" Text="Reading Vault hierarchy…" ToolTip="Right-drag or use arrows to orbit · Scroll to zoom · Esc to deselect" FontFamily="{DynamicResource TechFont}" FontSize="12"
+                    <TextBlock x:Name="CameraHint" Text="Middle drag · Orbit    Shift + drag · Pan    Wheel · Zoom" TextWrapping="Wrap"
+                               FontFamily="{DynamicResource TechFont}" FontSize="11" Foreground="{DynamicResource Muted}"
+                               ToolTip="Right drag also works. Numpad 1 / 3 / 7 for front / side / top. Numpad 5 toggles perspective."/>
+                    <TextBlock x:Name="GraphInfo" Text="Reading Vault hierarchy…" ToolTip="Period to frame selection · Home to reset" FontFamily="{DynamicResource TechFont}" FontSize="12"
                                Margin="0,6,0,0" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
-                    <Expander Header="Recent Vault activity" Margin="0,5,0,0" ToolTip="Recorded activity for the selected conversation. Entries may be incomplete.">
+                    <Expander x:Name="VaultActivity" Header="Recent Vault activity" Margin="0,5,0,0" ToolTip="Recorded activity for the selected conversation. Entries may be incomplete.">
                         <DockPanel LastChildFill="True">
                             <CheckBox DockPanel.Dock="Top" x:Name="PauseVaultActivity" Content="Pause activity display" Margin="0,2,0,4"
                                       Checked="VaultActivityPauseChanged" Unchecked="VaultActivityPauseChanged"/>
@@ -124,11 +157,12 @@
                         </DockPanel>
                     </Expander>
                 </StackPanel>
+                </ScrollViewer>
             </Grid>
             </local:ConsoleFrame>
 
-            <GridSplitter Grid.Column="3" Width="4" HorizontalAlignment="Stretch" ResizeBehavior="PreviousAndNext"
-                          Visibility="{Binding Visibility, ElementName=Reader}" AutomationProperties.Name="Resize Vault reader"/>
+            <GridSplitter x:Name="ReaderSplitter" Grid.Column="3" Width="4" HorizontalAlignment="Stretch" ResizeBehavior="PreviousAndNext"
+                          AutomationProperties.Name="Resize Vault reader"/>
             <local:ConsoleFrame Grid.Column="4" Margin="2,4,4,4" BorderThickness="1" BorderBrush="{DynamicResource FrameLine}"
                                 Visibility="{Binding Visibility, ElementName=Reader}" Background="{DynamicResource Canvas}">
             <Grid x:Name="Reader" Margin="9,8" Visibility="Collapsed" PreviewKeyDown="Reader_PreviewKeyDown">
@@ -138,9 +172,12 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <StackPanel>
-                    <TextBlock Text="DOCUMENT / READER" FontFamily="Consolas" FontSize="11" Foreground="{DynamicResource Accent}" Margin="0,0,0,8"/>
-                    <TextBlock x:Name="EntryTitle" Foreground="{DynamicResource Ink}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,5"/>
-                    <TextBlock x:Name="EntryInfo" FontFamily="{DynamicResource TechFont}" FontSize="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                    <DockPanel>
+                        <Button x:Name="CloseReaderButton" DockPanel.Dock="Right" Content="×" Click="CloseReader_Click" ToolTip="Return to branch" AutomationProperties.Name="Close Vault reader"/>
+                        <TextBlock Text="DOCUMENT / READER" Style="{StaticResource SectionLabel}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock x:Name="EntryTitle" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Ink}" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,5"/>
+                    <TextBlock x:Name="EntryInfo" FontFamily="{DynamicResource TechFont}" FontSize="11" Foreground="{DynamicResource Muted}" MaxHeight="34" TextTrimming="CharacterEllipsis" Margin="0,0,0,8"/>
                     <StackPanel x:Name="NoteFields" Visibility="Collapsed">
                         <Label Content="Title" Foreground="{DynamicResource Muted}" Target="{Binding ElementName=TitleInput}" Padding="0,2"/>
                         <TextBox x:Name="TitleInput" MaxLength="200" Margin="0,0,0,5"/>
@@ -157,7 +194,7 @@
                 </ScrollViewer>
                 <ContentControl Grid.Row="1" x:Name="MediaPreview" Visibility="Collapsed"
                                 HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
-                <WrapPanel Grid.Row="2" Margin="0,7,0,0" x:Name="ReaderActions">
+                <ScrollViewer Grid.Row="2" MaxHeight="92" VerticalScrollBarVisibility="Auto"><WrapPanel Margin="0,5,0,0" x:Name="ReaderActions">
                     <Button x:Name="EditButton" Content="Edit" Click="EditSelected" Margin="0,0,5,4"/>
                     <CheckBox x:Name="ConfirmLesson" Visibility="Collapsed" Margin="0,0,8,4"
                               Content="I verified the lesson against its sources"
@@ -168,7 +205,7 @@
                     <Button x:Name="MarkdownModeButton" Content="View source" Click="ToggleMarkdownMode" Margin="0,0,5,4" Visibility="Collapsed"/>
                     <Button x:Name="PromoteButton" Content="Promote" Click="Promote" Margin="0,0,5,4"/>
                     <Button x:Name="OpenButton" Content="Open in associated app" Click="OpenAttachment" Margin="0,0,5,4"/>
-                </WrapPanel>
+                </WrapPanel></ScrollViewer>
             </Grid>
             </local:ConsoleFrame>
         </Grid>

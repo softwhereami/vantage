@@ -21,11 +21,15 @@ Use Segoe UI for conversation text and long-form content. Use Consolas for contr
 
 Under 1000 units wide the inspector opens on demand through Telemetry. Under 690 units high the channel trace yields its space to the session list. The clock pauses while hidden or minimized. The composer keeps its prompt and action row visible, and the widget strip takes space only when it contains visible widgets.
 
-The Vault graph maps the actual folder hierarchy from an always-visible root. Its projected 3D view rotates independently of the file tree and reader. The loaded-document counts distinguish RAW files, WIKI notes, and curated VAULT notes. Paths and tags are shown when recorded.
+The Vault graph shows the root as a fixed sun. Each top-level folder has its own tilted ring. Square folders and circular notes orbit their parents in 3D. Motion pauses under the pointer, when hidden, and during editing. Windows reduced motion keeps the map still. The loaded-document counts distinguish RAW files, WIKI notes, and curated VAULT notes. Paths and tags are shown when recorded.
+
+Drag with the middle or right mouse button to orbit. Hold Shift while dragging to pan or Ctrl to zoom. The wheel also zooms. Period frames the selection and follows it as it moves. Home resets the camera. Numpad 1, 3 and 7 switch to front, side and top views. Numpad 5 toggles perspective and orthographic projection.
 
 The channel header shows the last recorded model and the elapsed time since this instance observed an active turn. The channel plot groups loaded transcript events into one-minute intervals ending at the latest event. The floating monitor groups the activity feed into five-minute columns. Activity rows distinguish pending attention, errors and known command outcomes. A command without a reported exit code has no inferred outcome. The radial context dial and segmented allowance meters show the amount remaining. The optional turn indicator briefly pulses once and respects Windows reduced-motion settings.
 
 ## Consolidation
+
+AGENTS opens in the central workbench. Its overview keeps the parent chat, hierarchy and recorded parent metrics available without subagents. Selecting a child scopes the detail panel to its own records. The telemetry and monitor AGENTS tabs offer direct access to Studio, template creation and execution history, even with an empty roster.
 
 - The event feed is the primary activity surface. Code views use its recorded paths and events.
 - Subagents appear beside their main chat. Each observed transcript uses the same conversation view.

@@ -49,18 +49,14 @@
             </DataTemplate.Triggers>
         </DataTemplate>
     </UserControl.Resources>
-    <Grid Margin="10,8">
+    <Grid Margin="5" Background="{DynamicResource CoordinateGrid}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <local:ConsoleFrame Margin="0,0,0,8" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource FrameLine}" BorderThickness="1" Padding="8,5">
-        <Grid>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
+        <StackPanel>
             <StackPanel>
                 <DockPanel>
                     <TextBlock Text="BRANCH" Style="{StaticResource SectionLabel}" VerticalAlignment="Center" DockPanel.Dock="Left" Margin="0,0,9,0"/>
@@ -70,7 +66,7 @@
                 <TextBlock x:Name="RepositoryPath" Foreground="{DynamicResource Muted}" FontFamily="Consolas"
                            FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
             </StackPanel>
-            <WrapPanel Grid.Column="1" Margin="8,0,0,0" MaxWidth="320" HorizontalAlignment="Right">
+            <UniformGrid Rows="1" Margin="0,5,0,0">
                 <Button x:Name="FetchButton" Tag="fetch" Content="Fetch" Click="Sync_Click"
                         Style="{StaticResource QuietButton}"/>
                 <Button x:Name="PullButton" Tag="pull" Content="Pull" Click="Sync_Click"
@@ -79,11 +75,11 @@
                         Style="{StaticResource QuietButton}"/>
                 <Button x:Name="RefreshButton" Content="Refresh" Click="Refresh_Click"
                         Style="{StaticResource QuietButton}"/>
-            </WrapPanel>
-        </Grid>
+            </UniformGrid>
+        </StackPanel>
         </local:ConsoleFrame>
         <local:ConsoleFrame Grid.Row="1" Background="{DynamicResource Recessed}" BorderBrush="{DynamicResource FrameLine}" BorderThickness="1">
-        <Grid>
+        <Grid Background="{DynamicResource CoordinateGrid}">
             <TextBlock x:Name="Empty" Text="Choose a project to view Git changes." Foreground="{DynamicResource Muted}"
                        TextWrapping="Wrap" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,6"/>
             <ItemsControl x:Name="Changes" ItemTemplate="{StaticResource ChangeRow}"
@@ -105,7 +101,8 @@
             </ItemsControl>
         </Grid>
         </local:ConsoleFrame>
-        <StackPanel Grid.Row="2">
+        <ScrollViewer Grid.Row="2" x:Name="GitActions" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel>
             <TextBlock x:Name="Feedback" TextWrapping="Wrap" Margin="0,6,0,5" Foreground="{DynamicResource Muted}"
                        AutomationProperties.LiveSetting="Polite"/>
             <local:ConsoleFrame x:Name="CommitBox" Padding="6" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource FrameLine}" BorderThickness="1">
@@ -136,5 +133,6 @@
                 </StackPanel>
             </Expander>
         </StackPanel>
+        </ScrollViewer>
     </Grid>
 </UserControl>

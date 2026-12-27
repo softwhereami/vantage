@@ -60,7 +60,8 @@
   <Style x:Key="ButtonBaseStyle" TargetType="{x:Type ButtonBase}">
     <Setter Property="Foreground" Value="{DynamicResource Ink}" />
     <Setter Property="Background" Value="{DynamicResource Raised}" />
-    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="BorderBrush" Value="{DynamicResource FrameLine}" />
+    <Setter Property="BorderThickness" Value="1,1,1,2" />
     <Setter Property="Padding" Value="8,4" />
     <Setter Property="MinHeight" Value="29" />
     <Setter Property="FontFamily" Value="{DynamicResource TechFont}" />
@@ -74,18 +75,22 @@
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type Button}">
           <Border Name="Frame" Background="{TemplateBinding Control.Background}" CornerRadius="0" Padding="{TemplateBinding Control.Padding}"
-                  BorderBrush="{DynamicResource Line}" BorderThickness="{TemplateBinding BorderThickness}">
+                  BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
             <ContentPresenter HorizontalAlignment="{TemplateBinding Control.HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding Control.VerticalContentAlignment}" RecognizesAccessKey="True" />
           </Border>
           <ControlTemplate.Triggers>
             <Trigger Property="UIElement.IsMouseOver" Value="True">
               <Setter TargetName="Frame" Property="Border.Background" Value="{DynamicResource Hover}" />
-            </Trigger>
-            <Trigger Property="IsPressed" Value="True">
-              <Setter TargetName="Frame" Property="Border.Background" Value="{DynamicResource Selected}" />
+              <Setter TargetName="Frame" Property="Border.BorderBrush" Value="{DynamicResource Accent}" />
+              <Setter Property="Foreground" Value="{DynamicResource Ink}" />
             </Trigger>
             <Trigger Property="UIElement.IsKeyboardFocused" Value="True">
               <Setter TargetName="Frame" Property="Border.Background" Value="{DynamicResource FocusFill}" />
+              <Setter TargetName="Frame" Property="Border.BorderBrush" Value="{DynamicResource Phosphor}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Frame" Property="Border.Background" Value="{DynamicResource Selected}" />
+              <Setter TargetName="Frame" Property="Border.BorderBrush" Value="{DynamicResource Accent}" />
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Foreground" Value="{StaticResource DisabledInk}" />
@@ -114,8 +119,13 @@
     </Style.Triggers>
   </Style>
   <Style x:Key="QuietButton" TargetType="{x:Type Button}" BasedOn="{StaticResource {x:Type Button}}">
-    <Setter Property="Background" Value="#00FFFFFF" />
-    <Setter Property="Foreground" Value="{DynamicResource Ink}" />
+    <Setter Property="Background" Value="{DynamicResource Recessed}" />
+    <Setter Property="Foreground" Value="{DynamicResource Phosphor}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+    <Setter Property="BorderThickness" Value="1" />
+  </Style>
+  <Style x:Key="FlatButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
+    <Setter Property="Background" Value="Transparent"/>
     <Setter Property="BorderThickness" Value="0" />
   </Style>
   <Style x:Key="RailButton" TargetType="Button" BasedOn="{StaticResource QuietButton}">
@@ -152,7 +162,7 @@
       </Setter.Value>
     </Setter>
   </Style>
-  <Style x:Key="StatusButton" TargetType="{x:Type Button}" BasedOn="{StaticResource QuietButton}">
+  <Style x:Key="StatusButton" TargetType="{x:Type Button}" BasedOn="{StaticResource FlatButton}">
     <Setter Property="FontSize" Value="12" />
     <Setter Property="MinHeight" Value="26" />
     <Setter Property="Padding" Value="6,2" />
@@ -161,7 +171,8 @@
     <Setter Property="Template">
       <Setter.Value>
         <ControlTemplate TargetType="{x:Type ToggleButton}">
-          <Border Name="Frame" Background="{TemplateBinding Control.Background}" CornerRadius="0" Padding="{TemplateBinding Control.Padding}">
+          <Border Name="Frame" Background="{TemplateBinding Control.Background}" CornerRadius="0" Padding="{TemplateBinding Control.Padding}"
+                  BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
             <ContentPresenter HorizontalAlignment="{TemplateBinding Control.HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding Control.VerticalContentAlignment}" RecognizesAccessKey="True" />
           </Border>
           <ControlTemplate.Triggers>
@@ -170,6 +181,7 @@
             </Trigger>
             <Trigger Property="ToggleButton.IsChecked" Value="True">
               <Setter TargetName="Frame" Property="Border.Background" Value="{DynamicResource Selected}" />
+              <Setter TargetName="Frame" Property="Border.BorderBrush" Value="{DynamicResource Accent}" />
               <Setter Property="FontWeight" Value="SemiBold" />
             </Trigger>
             <Trigger Property="UIElement.IsKeyboardFocused" Value="True">
@@ -177,6 +189,31 @@
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
               <Setter Property="Foreground" Value="{StaticResource DisabledInk}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType="{x:Type Expander}">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Expander">
+          <DockPanel>
+            <ToggleButton DockPanel.Dock="Top" IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                          HorizontalContentAlignment="Stretch" Padding="7,3" MinHeight="24" BorderThickness="0,1"
+                          FontSize="12" Background="{DynamicResource Panel}" Foreground="{DynamicResource Phosphor}">
+              <DockPanel>
+                <TextBlock x:Name="Mark" DockPanel.Dock="Right" Text="+" Foreground="{DynamicResource Accent}" Margin="5,0,0,0"/>
+                <ContentPresenter ContentSource="Header" VerticalAlignment="Center"/>
+              </DockPanel>
+            </ToggleButton>
+            <ContentPresenter x:Name="Body" ContentSource="Content" Visibility="Collapsed"/>
+          </DockPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsExpanded" Value="True">
+              <Setter TargetName="Body" Property="Visibility" Value="Visible"/>
+              <Setter TargetName="Mark" Property="Text" Value="−"/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

@@ -29,6 +29,7 @@ public partial class GitWorkspace : UserControl
     public GitWorkspace()
     {
         InitializeComponent();
+        SizeChanged += (_, _) => GitActions.MaxHeight = Math.Max(64, ActualHeight * .47);
         UpdateControls();
         IsVisibleChanged += (_, _) => { if (IsVisible) QueueRefresh(); };
     }

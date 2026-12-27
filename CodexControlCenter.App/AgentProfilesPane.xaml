@@ -9,21 +9,24 @@
             <Setter Property="Margin" Value="0,9,0,3"/>
         </Style>
     </UserControl.Resources>
-    <Grid Margin="18,14,18,12">
+    <Grid Margin="6" Background="{DynamicResource CoordinateGrid}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
-        <DockPanel Margin="0,0,0,14">
-                <Button DockPanel.Dock="Right" Content="Execution map" ToolTip="Review actual agents, status and tools for this chat" Click="Operations_Click" Margin="4,0,0,0"/>
-                <Button x:Name="CreateButton" DockPanel.Dock="Right" Content="New template"
-                    Click="New_Click" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0"/>
-            <StackPanel>
-                <TextBlock Text="AGENT STUDIO" Style="{StaticResource SectionLabel}"/>
-                <TextBlock Text="Subagents" FontFamily="{DynamicResource TechFont}" FontSize="15" FontWeight="SemiBold" Margin="0,3,0,0"/>
-            </StackPanel>
-        </DockPanel>
+        <StackPanel Margin="0,0,0,6">
+            <DockPanel Margin="0,0,0,5">
+                <TextBlock DockPanel.Dock="Right" x:Name="Overview" FontFamily="{DynamicResource TechFont}"
+                           Foreground="{DynamicResource Accent}" FontSize="11" VerticalAlignment="Center"/>
+                <TextBlock Text="AGENT STUDIO" Style="{StaticResource SectionLabel}" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+            <UniformGrid Rows="1">
+                <Button x:Name="DashboardButton" Content="OVERVIEW" Click="Overview_Click" Padding="2,5"/>
+                <Button x:Name="CreateButton" Content="+ TEMPLATE" Click="New_Click" Padding="2,5" Margin="4,0" Style="{StaticResource PrimaryButton}"/>
+                <Button Content="EXECUTION MAP" Click="Operations_Click" Padding="2,5"/>
+            </UniformGrid>
+        </StackPanel>
         <Grid x:Name="Workspace" Grid.Row="1">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition x:Name="ListColumn" Width="235"/>
@@ -31,20 +34,34 @@
             </Grid.ColumnDefinitions>
             <Grid x:Name="AgentLists" Margin="0,0,8,0">
              <Grid.RowDefinitions><RowDefinition x:Name="ObservedRow" Height="*"/><RowDefinition x:Name="TemplatesRow" Height="*"/></Grid.RowDefinitions>
-             <DockPanel x:Name="ObservedSection" Margin="0,0,0,13" Visibility="Collapsed">
+             <DockPanel x:Name="ObservedSection" Margin="0,0,0,6">
                 <TextBlock DockPanel.Dock="Top" Text="SESSION AGENTS" Style="{StaticResource SectionLabel}" Margin="2,0,0,7"/>
+                <Button DockPanel.Dock="Top" Content="Parent chat" Click="Overview_Click" HorizontalContentAlignment="Left" Margin="0,0,0,4"/>
                 <ListBox x:Name="ObservedAgents" SelectionChanged="ObservedAgents_SelectionChanged"
-                         ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True"
                          VirtualizingPanel.VirtualizationMode="Recycling"
                          AutomationProperties.Name="Observed subagents in the selected session">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
                             <local:ConsoleFrame BorderBrush="{DynamicResource FrameLine}" BorderThickness="1" Background="{DynamicResource Recessed}" Padding="7,5" Margin="0,3">
                             <StackPanel>
-                                <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis"
+                                <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
                                            ToolTip="{Binding Identity}"/>
-                                <TextBlock Text="{Binding Context}" FontFamily="{DynamicResource TechFont}" FontSize="11" Foreground="{DynamicResource Muted}"
-                                           ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding RoleLabel}" FontSize="12" Foreground="{DynamicResource Phosphor}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding Monitor.Request}" FontSize="12" Margin="0,4,0,2" ToolTip="{Binding Monitor.Request}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding Context}" FontFamily="{DynamicResource TechFont}" FontSize="11"
+                                           ToolTip="{Binding Context}" TextTrimming="CharacterEllipsis">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Pending}" Value="True">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Warning}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
                             </StackPanel>
                             </local:ConsoleFrame>
                         </DataTemplate>
@@ -52,12 +69,23 @@
                 </ListBox>
              </DockPanel>
              <DockPanel x:Name="SavedTemplates" Grid.Row="1">
-                <StackPanel DockPanel.Dock="Bottom" Margin="0,9,0,0">
-                    <TextBlock x:Name="CheckedCount" Foreground="{DynamicResource Muted}" Margin="1,0,0,5"/>
-                    <Button x:Name="ApplyButton" Content="Assign tasks…" Click="Use_Click" IsEnabled="False"/>
+                <StackPanel x:Name="StarterRoles" DockPanel.Dock="Top">
+                    <TextBlock Text="STARTER ROLES" Style="{StaticResource SectionLabel}" Margin="2,0,0,5"/>
+                    <Button Content="Code reviewer" Click="Starter_Click" Tag="review" Margin="0,0,0,4"/>
+                    <Button Content="Test engineer" Click="Starter_Click" Tag="test" Margin="0,0,0,4"/>
+                    <Button Content="Researcher" Click="Starter_Click" Tag="research" Margin="0,0,0,4"/>
+                    <TextBlock Text="Choose a role to edit its instructions. Save and assign adds the reviewed task to your draft."
+                               TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="2,5,2,0" FontSize="12"/>
                 </StackPanel>
-                <TextBlock Text="TEMPLATES" DockPanel.Dock="Top" Style="{StaticResource SectionLabel}" Margin="2,0,0,7"/>
-                <ListBox x:Name="Profiles" SelectionChanged="Profiles_SelectionChanged"
+                <StackPanel x:Name="AssignmentActions" DockPanel.Dock="Bottom" Margin="0,5,0,0">
+                    <DockPanel Margin="0,0,0,4">
+                        <Button x:Name="ClearChoices" DockPanel.Dock="Right" Content="Clear" Style="{StaticResource QuietButton}" Click="ClearChoices_Click"/>
+                        <TextBlock x:Name="CheckedCount" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+                    </DockPanel>
+                    <Button x:Name="ApplyButton" Content="Assign tasks…" Style="{StaticResource PrimaryButton}" ToolTip="Review tasks, prerequisites and concurrency before adding to the draft" Click="Use_Click" IsEnabled="False"/>
+                </StackPanel>
+                <TextBlock x:Name="TemplateLabel" Text="TEMPLATES" DockPanel.Dock="Top" Style="{StaticResource SectionLabel}" Margin="2,0,0,7"/>
+                <ListBox x:Name="Profiles" SelectionChanged="Profiles_SelectionChanged" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                          AutomationProperties.Name="Saved sub-agent templates">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
@@ -80,6 +108,7 @@
             <ScrollViewer x:Name="Editor" Grid.Column="1" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed" Focusable="False">
                 <StackPanel MaxWidth="650" Margin="2,0,7,0">
+                    <TextBlock Text="TEMPLATE EDITOR" Style="{StaticResource SectionLabel}" Margin="0,0,0,5"/>
                     <TextBlock x:Name="EditorTitle" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
                     <TextBlock Text="Name" Style="{StaticResource FieldLabel}"/>
                     <TextBox x:Name="NameField" AutomationProperties.Name="Template name"/>
@@ -105,6 +134,10 @@
                     </Expander>
                     <WrapPanel Margin="0,14,0,5">
                         <Button Content="Save template" Click="Save_Click" Style="{StaticResource PrimaryButton}"/>
+                        <Button Content="Save and assign…" Click="SaveAndAssign_Click" Margin="7,0,0,0"
+                                ToolTip="Save and review a task for this template alone. Nothing is sent."/>
+                        <Button Content="Save a copy" Margin="7,0,0,0" Click="Copy_Click" ToolTip="Save the current fields as a separate template"/>
+                        <Button Content="Cancel" Click="CancelTemplate_Click" Margin="7,0,0,0"/>
                         <Button x:Name="DeleteButton" Content="Delete template" Click="Delete_Click"
                                 Style="{StaticResource QuietButton}" Margin="7,0,0,0"/>
                     </WrapPanel>
@@ -113,11 +146,68 @@
             <ScrollViewer x:Name="ObservedEditor" Grid.Column="1" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed" Focusable="False">
                 <StackPanel MaxWidth="650" Margin="2,0,7,0">
+                    <local:ConsoleFrame x:Name="ParentHeader" Background="{DynamicResource Recessed}" BorderBrush="{DynamicResource FrameLine}" BorderThickness="1" Padding="9,7" Margin="0,0,0,6">
+                        <StackPanel>
+                            <TextBlock Text="PARENT CHAT" Style="{StaticResource SectionLabel}"/>
+                            <TextBlock Text="{Binding SelectedSession.Name, TargetNullValue=Select a chat, FallbackValue=Select a chat}"
+                                       FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,2"/>
+                            <TextBlock x:Name="PlanSummary" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" FontSize="12"/>
+                        </StackPanel>
+                    </local:ConsoleFrame>
+                    <Expander Header="Agent hierarchy" IsExpanded="True" Foreground="{DynamicResource Ink}" Margin="0,0,0,10">
+                        <Border Background="{DynamicResource Recessed}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Margin="0,5,0,0">
+                            <ScrollViewer x:Name="NetworkScroll" MaxHeight="174" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                                <Canvas x:Name="Network" Background="{DynamicResource CoordinateGrid}" AutomationProperties.Name="Agent hierarchy"/>
+                            </ScrollViewer>
+                        </Border>
+                    </Expander>
+                    <StackPanel x:Name="ChildHeading">
                     <TextBlock x:Name="ObservedTitle" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-                    <TextBlock x:Name="ObservedIdentity" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
+                    <TextBlock x:Name="ObservedIdentity" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Foreground="{DynamicResource Muted}"
                                FontSize="12" Margin="0,5,0,0"/>
                     <TextBlock x:Name="ObservedActivity" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
                                Margin="0,7,0,3"/>
+                    </StackPanel>
+                    <StackPanel x:Name="ActivityPanel">
+                        <Border Background="{DynamicResource Recessed}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="10" Margin="0,7">
+                            <StackPanel>
+                                <TextBlock x:Name="RequestHeading" Text="LATEST TASK" Style="{StaticResource SectionLabel}"/>
+                                <TextBlock x:Name="TaskSummary" Text="{Binding Request}" TextWrapping="Wrap" Margin="0,4,0,8"/>
+                                <UniformGrid Columns="2">
+                                    <StackPanel Margin="0,3,4,5">
+                                        <TextBlock Text="TURN PROGRESS" Style="{StaticResource SectionLabel}"/>
+                                        <TextBlock Text="{Binding Progress}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="14" FontFamily="{DynamicResource TechFont}"/>
+                                    </StackPanel>
+                                    <StackPanel Margin="0,3,4,5">
+                                        <TextBlock Text="ELAPSED" Style="{StaticResource SectionLabel}"/>
+                                        <TextBlock Text="{Binding Elapsed}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="14" FontFamily="{DynamicResource TechFont}"/>
+                                    </StackPanel>
+                                    <StackPanel Margin="0,3,4,5">
+                                        <TextBlock Text="TOOL EVENTS" Style="{StaticResource SectionLabel}"/>
+                                        <TextBlock Text="{Binding Tools}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="14" FontFamily="{DynamicResource TechFont}"/>
+                                    </StackPanel>
+                                    <StackPanel Margin="0,3,4,5">
+                                        <TextBlock Text="TOKENS" Style="{StaticResource SectionLabel}"/>
+                                        <TextBlock Text="{Binding Tokens}" TextWrapping="Wrap" Margin="0,3,0,0" FontSize="14" FontFamily="{DynamicResource TechFont}"/>
+                                    </StackPanel>
+                                </UniformGrid>
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="RECENT ACTIVITY" Style="{StaticResource SectionLabel}" Margin="0,4"/>
+                        <TextBlock Text="{Binding Coverage}" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,0,0,4"/>
+                        <ItemsControl ItemsSource="{Binding Recent}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <DockPanel Margin="0,2" ToolTip="{Binding Evidence}">
+                                        <TextBlock Text="{Binding At.LocalDateTime, StringFormat={}{0:HH:mm:ss}}" Foreground="{DynamicResource Muted}" FontFamily="{DynamicResource TechFont}" Margin="0,0,9,0"/>
+                                        <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="{Binding Response}" TextWrapping="Wrap" Foreground="{DynamicResource Phosphor}" Margin="0,6"/>
+                    </StackPanel>
+                    <StackPanel x:Name="ChildActions">
                     <WrapPanel Margin="0,6">
                         <Button Content="Inspect work" Click="InspectWork_Click" Margin="0,0,6,0"/>
                         <Button Content="Open transcript" Click="OpenTranscript_Click"/>
@@ -139,19 +229,11 @@
                         <Button Content="Save as reusable template" Click="SaveObservedTemplate_Click" Margin="0,0,0,4"
                                 ToolTip="Use the alias, recorded role, and local notes as a reusable template"/>
                     </WrapPanel>
+                    </StackPanel>
                 </StackPanel>
             </ScrollViewer>
         </Grid>
-        <StackPanel x:Name="EmptyState" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="365"
-                    Margin="12,0">
-            <TextBlock Text="No sub-agent templates yet" FontSize="19" FontWeight="SemiBold" TextAlignment="Center"
-                       TextWrapping="Wrap"/>
-            <TextBlock Text="Create a template for a role you want to use again, such as a test reviewer."
-                       TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource Muted}" Margin="0,6,0,13"/>
-            <Button Content="New template" Click="New_Click" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Center"/>
-        </StackPanel>
         <TextBlock x:Name="Status" Grid.Row="2" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,9,0,0"
                    AutomationProperties.LiveSetting="Polite"/>
     </Grid>
 </UserControl>
-

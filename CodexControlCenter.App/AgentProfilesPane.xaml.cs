@@ -77,6 +77,7 @@ public partial class AgentProfilesPane : UserControl
     public AgentProfilesPane()
     {
         InitializeComponent();
+        InitializeDashboard();
         Unloaded += (_,_) => ResetInspection();
         ObservedAgents.ItemsSource = _observedItems;
         ObservedAlias.MaxLength = ObservedAgentOverride.MaxAliasLength;
@@ -91,7 +92,8 @@ public partial class AgentProfilesPane : UserControl
         }
 
         _profiles = _store.Load();
-        Refresh(_profiles.FirstOrDefault()?.Id);
+        Refresh(null);
+        DrawHierarchy();
         Status.Text = _store.LoadError is { } error ? $"Could not read saved templates. {error}" : "";
     }
 
@@ -100,12 +102,13 @@ public partial class AgentProfilesPane : UserControl
         var rows = agents.Where(agent => agent.IsSubagent).DistinctBy(agent => agent.Id, StringComparer.Ordinal)
             .Select(agent => new ObservedChoice(agent.Id, agent.ParentThreadId, agent.AgentNickname ?? agent.Name,
                 agent.AgentPath, agent.AgentRole, ObservedDetails(agent.Id).Value.Alias, agent.LastActivityAt,
-                statuses?.GetValueOrDefault(agent.Id)))
+                statuses?.GetValueOrDefault(agent.Id), MonitorFor(agent.Id)))
             .ToArray();
         if (_observedRows.SequenceEqual(rows)) return;
 
         var selectedId = _observedAgent?.Id;
         _observedRows = rows;
+        SyncDashboard();
         ReplaceObservedRows(selectedId);
         if (selectedId is not null)
         {
@@ -116,15 +119,9 @@ public partial class AgentProfilesPane : UserControl
             }
             else
             {
-                var template = Profiles.Items.OfType<TemplateChoice>().FirstOrDefault(choice => choice.Profile.Id == _draft?.Id);
-                Profiles.SelectedItem = template;
-                ResetInspection();
-                _observedAgent = null;
-                Status.Text = "";
+                OpenDashboard(false);
             }
         }
-        if (_observedAgent is null && Profiles.SelectedItem is null && rows.Length > 0)
-            ObservedAgents.SelectedItem = rows[0];
         UpdateLayoutState();
     }
 
@@ -181,12 +178,16 @@ public partial class AgentProfilesPane : UserControl
         ShowObservedIdentity(agent);
         UpdateLayoutState();
         ObservedEditor.ScrollToTop();
+        if (_nodes.TryGetValue(agent.Id, out var node)) node.BringIntoView();
+        RefreshReports();
         Status.Text = error is null ? "" : $"Could not read saved agent details. {error}";
     }
 
     private void ShowObservedIdentity(ObservedChoice agent)
     {
         ObservedTitle.Text = agent.DisplayName;
+        ActivityPanel.DataContext = agent.Monitor;
+        HighlightAgent(agent.Id);
         ObservedIdentity.Text = agent.Identity;
         ObservedActivity.Text = string.IsNullOrWhiteSpace(agent.Status)
             ? $"Last recorded activity · {agent.LastActivityAt.LocalDateTime:g}"
@@ -226,6 +227,7 @@ public partial class AgentProfilesPane : UserControl
             _observedAgent = updated;
             _observedRows = _observedRows.Select(row => row.Id == updated.Id ? updated : row).ToArray();
             ReplaceObservedRows(updated.Id);
+            DrawHierarchy();
             ShowObservedIdentity(updated);
             Status.Text = "Agent details saved locally.";
         }
@@ -294,19 +296,23 @@ public partial class AgentProfilesPane : UserControl
     {
         var showTemplates = _profiles.Count > 0;
         var showObserved = _observedRows.Length > 0;
-        var showList = showTemplates || showObserved;
-        var showEmpty = !showList && _draft is null;
-        Workspace.Visibility = showEmpty ? Visibility.Collapsed : Visibility.Visible;
-        EmptyState.Visibility = showEmpty ? Visibility.Visible : Visibility.Collapsed;
-        CreateButton.Visibility = showList ? Visibility.Visible : Visibility.Collapsed;
-        AgentLists.Visibility = showList ? Visibility.Visible : Visibility.Collapsed;
-        SavedTemplates.Visibility = showTemplates ? Visibility.Visible : Visibility.Collapsed;
+        bool editing = _draft is not null && _observedAgent is null;
+        bool overview = !editing && _observedAgent is null;
+        AgentLists.Visibility = editing && !showTemplates && !showObserved ? Visibility.Collapsed : Visibility.Visible;
+        ListColumn.Width = new GridLength(AgentLists.Visibility == Visibility.Collapsed ? 0 : Math.Clamp(ActualWidth * .33, 136, 268));
+        ObservedRow.Height = showObserved ? new GridLength(1.45, GridUnitType.Star) : GridLength.Auto;
         ObservedSection.Visibility = showObserved ? Visibility.Visible : Visibility.Collapsed;
-        ListColumn.Width = new GridLength(showList ? 235 : 0);
-        ObservedRow.Height = new GridLength(showObserved ? 1 : 0, GridUnitType.Star);
-        TemplatesRow.Height = new GridLength(showTemplates ? 1 : 0, GridUnitType.Star);
-        Editor.Visibility = _draft is not null && _observedAgent is null ? Visibility.Visible : Visibility.Collapsed;
-        ObservedEditor.Visibility = _observedAgent is null ? Visibility.Collapsed : Visibility.Visible;
+        StarterRoles.Visibility = showTemplates ? Visibility.Collapsed : Visibility.Visible;
+        TemplateLabel.Visibility = Profiles.Visibility = AssignmentActions.Visibility =
+            showTemplates ? Visibility.Visible : Visibility.Collapsed;
+        Editor.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
+        ObservedEditor.Visibility = editing ? Visibility.Collapsed : Visibility.Visible;
+        ParentHeader.Visibility = overview ? Visibility.Visible : Visibility.Collapsed;
+        ChildActions.Visibility = ChildHeading.Visibility = _observedAgent is null ? Visibility.Collapsed : Visibility.Visible;
+        RequestHeading.Text = overview ? "LATEST PARENT REQUEST" : "LATEST TASK";
+        if (overview) ShowParentReport();
+        else if (editing) ActivityPanel.DataContext = null;
+        UpdateOverview();
     }
 
     private void UpdateCheckedCount()
@@ -314,6 +320,8 @@ public partial class AgentProfilesPane : UserControl
         var count = _checkedIds.Count;
         CheckedCount.Text = count switch { 0 => "No templates checked", 1 => "1 template checked", _ => $"{count} templates checked" };
         ApplyButton.IsEnabled = count > 0;
+        ClearChoices.IsEnabled = count > 0;
+        CheckedCount.ToolTip = string.Join(", ", _profiles.Where(p => _checkedIds.Contains(p.Id)).Select(p => p.Name));
     }
 
     private void SetChecked(Guid id, bool selected)
@@ -352,6 +360,7 @@ public partial class AgentProfilesPane : UserControl
     {
         if (SelectedProfile is not { } profile) return;
         var returning = _observedAgent is not null && _draft?.Id == profile.Id;
+        ResetInspection();
         _observedAgent = null;
         ObservedAgents.SelectedIndex = -1;
         if (returning) UpdateLayoutState();
@@ -363,28 +372,34 @@ public partial class AgentProfilesPane : UserControl
     {
         var number = Enumerable.Range(1, _profiles.Count + 1).First(candidate =>
             _profiles.All(profile => !profile.Name.Equals($"Subagent {candidate}", StringComparison.OrdinalIgnoreCase)));
-        if (SaveProfile(new AgentProfile { Name = $"Subagent {number}" }))
-        {
-            NameField.Focus();
-            NameField.SelectAll();
-        }
+        StartTemplate(new AgentProfile { Name = $"Subagent {number}" });
     }
 
-    private void Save_Click(object sender, RoutedEventArgs e)
+    private void Save_Click(object sender, RoutedEventArgs e) => SaveEditor();
+
+    private bool SaveEditor(bool copy = false)
     {
-        if (_draft is null) return;
+        if (_draft is null) return false;
         var name = NameField.Text.Trim();
         if (name.Length == 0)
         {
             Status.Text = "Enter a template name.";
             NameField.Focus();
-            return;
+            return false;
         }
 
+        if (copy)
+        {
+            string basis = name + " copy";
+            name = basis;
+            for (int i = 2; _profiles.Any(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); i++)
+                name = $"{basis} {i}";
+        }
         string Read(string key) => _fields[key].Text.Trim();
         var lifetime = Read(nameof(AgentProfile.Lifetime));
         var updated = _draft with
         {
+            Id = copy ? Guid.NewGuid() : _draft.Id,
             Name = name,
             Role = RoleField.Text.Trim(),
             Persona = InstructionsField.Text.Trim(),
@@ -398,7 +413,7 @@ public partial class AgentProfilesPane : UserControl
             Lifetime = lifetime.Length == 0 ? "One task" : lifetime,
             Resources = ReadPolicies()
         };
-        SaveProfile(updated);
+        return SaveProfile(updated);
     }
 
     private bool SaveProfile(AgentProfile updated)
@@ -472,12 +487,13 @@ public partial class AgentProfilesPane : UserControl
     }
 
     private sealed record ObservedChoice(string Id, string? ParentThreadId, string RuntimeName, string? AgentPath,
-        string? Role, string Alias, DateTimeOffset LastActivityAt, string? Status)
+        string? Role, string Alias, DateTimeOffset LastActivityAt, string? Status, AgentMonitor Monitor)
     {
         public string DisplayName => Alias.Length == 0 ? RuntimeName : Alias;
+        public string RoleLabel => string.IsNullOrWhiteSpace(Role) ? "Subagent" : Role;
+        public bool Pending => Status?.Contains("pending", StringComparison.OrdinalIgnoreCase) == true;
         public string Context => Status ?? Role ?? AgentPath ?? Id[..Math.Min(Id.Length, 8)];
-        public string Identity => string.Join(Environment.NewLine, new[] { $"Codex name · {RuntimeName}",
-            AgentPath, Role, $"Thread · {Id}" }.OfType<string>());
+        public string Identity => string.Join("  ·  ", new[] { Role, Alias.Length > 0 ? RuntimeName : null,
+            AgentPath, $"Thread {Id}" }.OfType<string>());
     }
 }
-
