@@ -1108,6 +1108,15 @@ public partial class VaultPane : UserControl
         RefreshOverview();
     }
 
+    private bool orbitsPaused;
+
+    private void ToggleOrbits(object sender, RoutedEventArgs e)
+    {
+        orbitsPaused = !orbitsPaused;
+        Graph.PauseOrbits(orbitsPaused);
+        OrbitButton.Content = orbitsPaused ? "Resume orbits" : "Pause orbits";
+    }
+
     private void ResetGraph(object sender, RoutedEventArgs e) => Graph.ResetView();
     private bool EditingOrBusy()
     {

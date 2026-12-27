@@ -114,7 +114,7 @@ Unchecked milestones include partial work through 0.6.20. Close them only after 
 4. [ ] Apply supplied Vantage artwork, terminal theme and accessible controls. Verify dropdown labels and selected hover. Requires 1.
 5. [ ] Persist original-coordinate image and timestamped video regions with prompt preview. Verify file integrity, bounds, removal and unsupported media paths. Requires 2.
 6. [ ] Expand inline widgets, attention, diagnostics, review and evidence links. Verify real event attribution and session isolation. Requires 2–3.
-7. [ ] Benchmark Vault graph/index, expose full branches and provenance. Use approved stable domain orbits, no spin. Preserve source notes and learning protocols.
+7. [ ] Benchmark Vault graph/index, expose full branches and provenance. Verify pausable parent and moon orbits with a fixed camera. Preserve source notes and learning protocols.
 8. [ ] Complete independent file navigation, project presets, Git review, outputs, VM, plugin, skill and Agent Studio pages. Verify navigation never changes execution scope.
 9. [ ] Route one composer across 1–4 panes (two by default) by account/session identity. Verify isolated state, reconnect and no duplicates. Requires 2–3 and 8.
 10. [ ] Validate clean source, licenses, secrets, locked build and versioned packages. The owner supplied [softwhereami/vantage](https://github.com/softwhereami/vantage). A trusted signing identity is still needed for automatic updates. Verify signed update distribution and rollback with the publisher.
