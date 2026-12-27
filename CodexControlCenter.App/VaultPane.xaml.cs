@@ -50,6 +50,9 @@ public partial class VaultPane : UserControl
     {
         this.workspace = workspace;
         InitializeComponent();
+        VaultBody.SizeChanged += (_, _) => FitVault();
+        VaultActivity.Expanded += (_, _) => FitVault();
+        VaultActivity.Collapsed += (_, _) => FitVault();
         void Recheck(object sender,TextChangedEventArgs e)
         {
             if (ConfirmLesson.IsChecked == true) ConfirmLesson.IsChecked = false;
@@ -534,28 +537,68 @@ public partial class VaultPane : UserControl
     {
         BranchPath.Text = DisplayPath(Destination) + (selected.GitHubLink is null ? "" : "  ·  GitHub");
         BranchPath.ToolTip = BranchPath.Text;
-        NewBranchButton.Content = Destination.Length == 0 ? "New branch" : "New nested branch";
+        NewBranchButton.Content = Destination.Length == 0 ? "+ Branch" : "+ Subbranch";
         DeleteBranchButton.Visibility = Visible(selected.IsFolder && selected.RelativePath.Length != 0 && selected.GitHubLink is null);
         RenameButton.Visibility = Visible(selected.RelativePath.Length != 0 && selected.GitHubLink is null);
         UpdateGitHubActions();
         RenameButton.IsEnabled = DeleteBranchButton.IsEnabled = !editing && !busy;
     }
 
+    private ContentControl? indexHost;
+
+    internal void DockIndex(ContentControl? host)
+    {
+        if (host == indexHost) return;
+        if (indexHost != null)
+        {
+            indexHost.Content = null;
+            BranchIndex.PreviewKeyDown -= Vault_PreviewKeyDown;
+            BranchIndex.PreviewDrop -= DropFile;
+        }
+        else VaultBody.Children.Remove(BranchIndex);
+        indexHost = host;
+        IndexColumn.MinWidth = host == null ? 126 : 0;
+        IndexColumn.Width = new GridLength(host == null ? 190 : 0);
+        IndexDivider.Width = new GridLength(host == null ? 4 : 0);
+        IndexSplitter.Visibility = Visible(host == null);
+        if (host == null) VaultBody.Children.Add(BranchIndex);
+        else
+        {
+            host.Content = BranchIndex;
+            BranchIndex.AllowDrop = true;
+            BranchIndex.PreviewKeyDown += Vault_PreviewKeyDown;
+            BranchIndex.PreviewDrop += DropFile;
+        }
+        FitVault();
+    }
+
+    private void CloseReader_Click(object sender, RoutedEventArgs e)
+    {
+        if (!EditingOrBusy()) TryVaultAction(() => Reveal(Destination));
+    }
+
+    private void FitVault()
+    {
+        bool reading = Reader.Visibility == Visibility.Visible;
+        double available = VaultBody.ActualWidth - IndexColumn.Width.Value - IndexDivider.Width.Value;
+        bool single = reading && (available < 700 || (editing && VaultBody.ActualHeight < 360));
+        MapFrame.Visibility = Visible(!single);
+        MapColumn.Width = single ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+        ReaderSplitter.Visibility = Visible(reading && !single);
+        GraphFooter.MaxHeight = Math.Max(68, VaultBody.ActualHeight * .56);
+        ReaderColumn.MinWidth = reading && !single ? 245 : 0;
+        ReaderColumn.Width = single ? new GridLength(1, GridUnitType.Star) :
+            new GridLength(reading ? Math.Min(readerWidth, available * .46) : 0);
+        CameraHint.Visibility = Visible(VaultBody.ActualHeight > 450 && !VaultActivity.IsExpanded);
+        GraphInfo.Visibility = Visible(VaultBody.ActualHeight > 365 && !VaultActivity.IsExpanded);
+    }
+
     private void ShowReader(bool show)
     {
-        if (show && Reader.Visibility != Visibility.Visible)
-        {
-            ReaderColumn.MinWidth = 190;
-            ReaderColumn.Width = new GridLength(Math.Min(readerWidth, Math.Max(190, ActualWidth * .38)));
-            Reader.Visibility = Visibility.Visible;
-        }
-        else if (!show && Reader.Visibility == Visibility.Visible)
-        {
-            if (ReaderColumn.ActualWidth >= 190) readerWidth = ReaderColumn.ActualWidth;
-            Reader.Visibility = Visibility.Collapsed;
-            ReaderColumn.MinWidth = 0;
-            ReaderColumn.Width = new GridLength(0);
-        }
+        if (Reader.Visibility == Visibility.Visible && ReaderColumn.Width.IsAbsolute && ReaderColumn.ActualWidth >= 245)
+            readerWidth = ReaderColumn.ActualWidth;
+        Reader.Visibility = Visible(show);
+        FitVault();
     }
 
     private void NewBranch(object sender, RoutedEventArgs e)
@@ -837,6 +880,11 @@ public partial class VaultPane : UserControl
     {
         editing = value;
         editingText = value && plainText;
+        IndexActions.IsEnabled = CloseReaderButton.IsEnabled = !editing && !busy;
+        if (editing) MoreActions.IsChecked = false;
+        WorkspaceActions.Visibility = CloseReaderButton.Visibility = Visible(!editing);
+        EntryInfo.Visibility = Visible(!editing || plainText);
+        FitVault();
         WorkspaceActions.IsEnabled = Explorer.IsEnabled = Graph.IsEnabled = VaultSearchResults.IsEnabled = !editing && !busy;
         RenameButton.IsEnabled = DeleteBranchButton.IsEnabled = !editing && !busy;
         ReaderActions.IsEnabled = !busy;
@@ -1114,7 +1162,13 @@ public partial class VaultPane : UserControl
     {
         orbitsPaused = !orbitsPaused;
         Graph.PauseOrbits(orbitsPaused);
-        OrbitButton.Content = orbitsPaused ? "Resume orbits" : "Pause orbits";
+        OrbitButton.Content = orbitsPaused ? "Resume" : "Pause";
+    }
+
+    private void FrameGraph(object sender, RoutedEventArgs e)
+    {
+        Graph.FrameSelection();
+        Graph.Focus();
     }
 
     private void ResetGraph(object sender, RoutedEventArgs e) => Graph.ResetView();

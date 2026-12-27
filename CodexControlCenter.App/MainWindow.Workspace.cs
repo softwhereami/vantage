@@ -353,7 +353,11 @@ public partial class MainWindow
             + Operations.AgentInstructions(agents,CurrentAgentPlan) + "\n" + string.Join("\n\n", updates);
     }
 
-    private void ShowVault() => ShowTool(VaultTab);
+    private void ShowVault()
+    {
+        ShowTool(VaultTab);
+        if (VaultTab.IsSelected && CenterTabs.Items.Contains(VaultTab)) ShowNavigation(true);
+    }
 
     private void InitializeVault()
     {
@@ -373,11 +377,20 @@ public partial class MainWindow
 
     private void ShowProfiles() => ShowTool(ProfilesTab);
 
+    private void OpenAgentStation(string action)
+    {
+        if (Application.Current is App app) app.RestoreWindow();
+        if (action == "execution") { OpenOperations("Execution"); return; }
+        ShowProfiles();
+        if (ModuleContent(ProfilesTab) is AgentProfilesPane pane)
+            pane.OpenDashboard(action == "new");
+    }
+
     private void InitializeProfiles()
     {
         if (ProfilesTab.Content is null)
         {
-            var pane = new AgentProfilesPane();
+            var pane = new AgentProfilesPane { SessionModel = _viewModel };
             pane.OperationsRequested += () => OpenOperations("Execution");
             pane.ProfilesRequested += PrepareAgents;
             pane.InspectRequested += id =>

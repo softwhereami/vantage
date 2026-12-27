@@ -11,22 +11,20 @@ namespace CodexControlCenter.App;
 public sealed class VaultGraphView : FrameworkElement
 {
     private const double DefaultYaw = .37;
-    private const double DefaultPitch = -1.04;
+    private const double DefaultPitch = -.99;
     private static readonly Typeface LabelTypeface = new("Consolas");
     private static readonly Pen SolarRing = FrozenPen(0x39, 0x58, 0x62, 1);
     private static readonly Pen MoonRing = FrozenPen(0x28, 0x40, 0x48, .85);
     private static readonly Brush Sun = Sphere("#FFF8DC", "#FFB555", "#DE7734");
-    private static readonly Brush[] Planets =
-    [
-        Sphere("#E4FFFF", "#5AC6CE", "#21637D"),
-        Sphere("#E3ECFF", "#82A9EF", "#404F97"),
-        Sphere("#E9FFED", "#74D6AF", "#2F756C"),
-        Sphere("#F4E8FF", "#B09EE3", "#675391")
-    ];
+    private static readonly Brush BranchBrush = FrozenBrush(0x8A, 0x9F, 0xA3);
     private static readonly Brush Sunlight = Glow();
-    private readonly record struct Orbit(VaultEntry Entry, float Radius, double Phase, double Speed, int Family);
+    private readonly record struct Orbit(VaultEntry Entry, float Radius, double Phase, double Speed, Vector3 Axis)
+    {
+        public Vector3 Offset(double angle) => Radius * ((float)Math.Cos(angle) * Vector3.UnitX + (float)Math.Sin(angle) * Axis);
+    }
     private readonly List<Orbit> orbits = [];
-    private readonly List<(string Parent, float Radius)> rings = [];
+    private readonly List<Orbit> rings = [];
+    private readonly Dictionary<string, (float Inner, float Outer)> sizes = new(StringComparer.OrdinalIgnoreCase);
     private readonly System.Diagnostics.Stopwatch orbitClock = new();
     private readonly System.Windows.Threading.DispatcherTimer orbitTimer =
         new(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
@@ -43,12 +41,20 @@ public sealed class VaultGraphView : FrameworkElement
     private double pitch = DefaultPitch;
     private double zoom = 1;
     private Point? rotationAnchor;
+    private MouseButton dragButton;
+    private ModifierKeys dragModifiers;
+    private Vector3 pan;
+    private string pivotPath = "";
+    private bool orthographic;
+    private Matrix4x4 View => Matrix4x4.CreateRotationY((float)yaw) * Matrix4x4.CreateRotationX((float)pitch);
+    private double Fit => Math.Max(.00001, (Math.Min(ActualWidth, ActualHeight) - 54) / (2.16 * extent));
+    private Vector3 Pivot => positions.GetValueOrDefault(pivotPath) + pan;
     private bool orbiting;
     private readonly System.Diagnostics.Stopwatch motionClock = new();
     private double targetYaw = DefaultYaw, targetPitch = DefaultPitch, targetZoom = 1;
     private double startYaw, startPitch, startZoom;
     private bool animating;
-    private sealed record ProjectedNode(VaultEntry Entry, Point Center, double Radius, float Depth, double Opacity, int Family);
+    private sealed record ProjectedNode(VaultEntry Entry, Point Center, double Radius, float Depth, double Opacity, double Scale);
 
     public event Action<string>? NodeSelected;
     public event Action<string>? NodeOpened;
@@ -68,8 +74,13 @@ public sealed class VaultGraphView : FrameworkElement
         MouseEnter += (_, _) => UpdateMotion();
         Focusable = true;
         ClipToBounds = true;
-        MouseRightButtonDown += (_, e) =>
+        MouseDown += (_, e) =>
         {
+            if (e.ChangedButton is not (MouseButton.Middle or MouseButton.Right) || IsMouseCaptured) return;
+            dragButton = e.ChangedButton;
+            dragModifiers = Keyboard.Modifiers;
+            StopMotion();
+            targetZoom = zoom;
             Focus();
             if (CaptureMouse())
             {
@@ -83,8 +94,9 @@ public sealed class VaultGraphView : FrameworkElement
             }
             e.Handled = true;
         };
-        MouseRightButtonUp += (_, e) =>
+        MouseUp += (_, e) =>
         {
+            if (e.ChangedButton != dragButton || !IsMouseCaptured) return;
             if (IsMouseCaptured) ReleaseMouseCapture();
             e.Handled = true;
         };
@@ -99,7 +111,7 @@ public sealed class VaultGraphView : FrameworkElement
             var position = e.GetPosition(this);
             if (rotationAnchor is Point previous)
             {
-                if (e.RightButton != MouseButtonState.Pressed)
+                if ((dragButton == MouseButton.Middle ? e.MiddleButton : e.RightButton) != MouseButtonState.Pressed)
                 {
                     ReleaseMouseCapture();
                     return;
@@ -113,7 +125,13 @@ public sealed class VaultGraphView : FrameworkElement
                     Cursor = Cursors.SizeAll;
                 }
                 rotationAnchor = position;
-                Rotate(movement.X * .009, -movement.Y * .009);
+                if (dragModifiers.HasFlag(ModifierKeys.Shift)) Pan(movement);
+                else if (dragModifiers.HasFlag(ModifierKeys.Control))
+                {
+                    zoom = targetZoom = Math.Clamp(zoom * Math.Exp(-movement.Y * .01), .15, 256);
+                    InvalidateVisual();
+                }
+                else Rotate(movement.X * .009, -movement.Y * .009);
                 e.Handled = true;
             }
             else
@@ -135,7 +153,7 @@ public sealed class VaultGraphView : FrameworkElement
         MouseLeftButtonDown += (_, e) =>
         {
             Focus();
-            if (Hit(e.GetPosition(this)) is not { } entry) return;
+            if (IsMouseCaptured || Hit(e.GetPosition(this)) is not { } entry) return;
             if (e.ClickCount > 1) NodeOpened?.Invoke(entry.RelativePath);
             else NodeSelected?.Invoke(entry.RelativePath);
             e.Handled = true;
@@ -155,6 +173,11 @@ public sealed class VaultGraphView : FrameworkElement
                 case Key.Down: Rotate(0, .15); break;
                 case Key.Add or Key.OemPlus: SetZoom(targetZoom * 1.14); break;
                 case Key.Subtract or Key.OemMinus: SetZoom(targetZoom / 1.14); break;
+                case Key.NumPad1: SetView(0, 0); break;
+                case Key.NumPad3: SetView(-Math.PI / 2, 0); break;
+                case Key.NumPad7: SetView(0, -Math.PI / 2); break;
+                case Key.NumPad5: orthographic = !orthographic; InvalidateVisual(); break;
+                case Key.Decimal or Key.OemPeriod: FrameSelection(); break;
                 case Key.Home: ResetView(); break;
                 case Key.Escape when IsMouseCaptured: ReleaseMouseCapture(); break;
                 case Key.Enter: NodeOpened?.Invoke(selection); break;
@@ -182,33 +205,90 @@ public sealed class VaultGraphView : FrameworkElement
         rings.Clear();
         positions.Clear();
         positions[""] = Vector3.Zero;
-        extent = 100;
-        // Visit parents first so a single forward pass moves each entire subsystem.
-        var pending = new Queue<(string Path, int Level, int Family, float Reach)>();
-        pending.Enqueue(("", 0, 0, 0));
-        while (pending.TryDequeue(out var parent))
+        // Measure from the leaves up. A branch reserves the entire sweep of its
+        // descendants, even when two neighboring systems line up with the sun.
+        var parents = new List<string> { "" };
+        for (int i = 0; i < parents.Count; i++)
+            foreach (var child in children[parents[i]])
+                if (child.IsFolder) parents.Add(child.RelativePath);
+
+        sizes.Clear();
+        var tracks = new Dictionary<string, (float Radius, int Ring, int Slot, int Count)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in parents.AsEnumerable().Reverse())
         {
-            var siblings = children[parent.Path].ToArray();
-            bool solar = parent.Level == 0;
-            int capacity = solar ? Math.Max(1, (siblings.Length + 3) / 4) : 10;
-            for (int i = 0; i < siblings.Length; i++)
+            var folders = children[path].Where(e => e.IsFolder).ToArray();
+            var files = children[path].Where(e => !e.IsFolder).ToArray();
+            float edge = path.Length == 0 ? 58 : 16;
+            int ring = 0;
+            // File rings sit inside the folder ring. More distant rings can
+            // carry more points at the same minimum chord spacing.
+            for (int start = 0; start < files.Length; ring++)
             {
-                int ring = i / capacity;
-                int count = Math.Min(capacity, siblings.Length - ring * capacity);
-                float radius = solar ? 100 + ring * 100 :
-                    Math.Max(10, 38f / parent.Level) + ring * 14;
-                if (i % capacity == 0) rings.Add((parent.Path, radius));
-                double phase = .12 + ring * 2.4 + parent.Family * .83 + parent.Level * 1.7 + Math.Tau * (i % capacity) / count;
-                double speed = solar ? .047 / (1 + ring * .32) : (.13 + .02 * (parent.Level % 3)) / (1 + ring * .2);
-                var entry = siblings[i];
-                int family = solar ? i : parent.Family;
-                orbits.Add(new(entry, radius, phase, speed, family));
-                float reach = parent.Reach + radius;
-                extent = Math.Max(extent, reach);
-                if (entry.IsFolder) pending.Enqueue((entry.RelativePath, parent.Level + 1, family, reach));
+                float radius = edge + 10;
+                int count = Math.Min(files.Length - start, (int)(Math.PI / Math.Asin(9 / radius)));
+                for (int slot = 0; slot < count; slot++)
+                    tracks[files[start++].RelativePath] = (radius, ring, slot, count);
+                edge = radius + 10;
+            }
+
+            float inner = edge;
+            if (path.Length == 0)
+            {
+                foreach (var folder in folders)
+                {
+                    float sweep = sizes[folder.RelativePath].Outer;
+                    float radius = edge + sweep + 18;
+                    tracks[folder.RelativePath] = (radius, ring++, 0, 1);
+                    edge = radius + sweep;
+                }
+            }
+            else if (folders.Length > 0)
+            {
+                // Only-child chains point outward together, so their length
+                // grows linearly even in a deeply nested hierarchy.
+                float sweep = folders.Max(f => sizes[f.RelativePath].Outer);
+                float radius = folders.Length == 1
+                    ? edge + sizes[folders[0].RelativePath].Inner + 10
+                    : Math.Max(edge + sweep + 10, (sweep + 6) / MathF.Sin(MathF.PI / folders.Length));
+                for (int slot = 0; slot < folders.Length; slot++)
+                    tracks[folders[slot].RelativePath] = (radius, ring, slot, folders.Length);
+                edge = radius + sweep;
+                if (folders.Length > 1) inner = edge;
+            }
+            sizes[path] = (inner, edge);
+        }
+
+        extent = Math.Max(100, sizes[""].Outer);
+        var directions = new Dictionary<string, (double Phase, double Speed)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var parent in parents)
+        {
+            foreach (var entry in children[parent])
+            {
+                var (radius, ring, slot, count) = tracks[entry.RelativePath];
+
+                double phase = .12 + ring * 2.4 + Math.Tau * slot / count;
+                double speed = parent.Length == 0 ? .047 / (1 + ring * .32) : .15 / (1 + ring * .2);
+                if (entry.IsFolder)
+                {
+                    if (parent.Length > 0 && count == 1 && directions.TryGetValue(parent, out var direction))
+                        (phase, speed) = direction;
+                    else if (parent.Length > 0)
+                        speed = .085;
+                    // Start a fresh outward chain under each branching point.
+                    if (parent.Length > 0 && count == 1) directions[entry.RelativePath] = (phase, speed);
+                }
+                // Siblings share a plane. Keep single-folder chains aligned
+                // so the swept space measured above stays valid in 3D.
+                double inclination = parent.Length == 0 ? .11 * Math.Sin(2.4 * ring) :
+                    entry.IsFolder ? .22 : -.16;
+                var axis = new Vector3(0, (float)Math.Sin(inclination), (float)Math.Cos(inclination));
+                var orbit = new Orbit(entry, radius, phase, speed, axis);
+                if (slot == 0) rings.Add(orbit);
+                orbits.Add(orbit);
             }
         }
         PositionAt(orbitClock.Elapsed.TotalSeconds);
+        if (!positions.ContainsKey(pivotPath)) ResetView();
         projection = [];
         orbitTimer.Interval = TimeSpan.FromMilliseconds(orbits.Count > 1000 ? 200 : 40);
         UpdateMotion();
@@ -221,7 +301,7 @@ public sealed class VaultGraphView : FrameworkElement
         {
             double angle = orbit.Phase + orbit.Speed * seconds;
             positions[orbit.Entry.RelativePath] = positions[orbit.Entry.ParentPath] +
-                new Vector3((float)Math.Cos(angle), 0, (float)Math.Sin(angle)) * orbit.Radius;
+                orbit.Offset(angle);
         }
     }
 
@@ -268,8 +348,36 @@ public sealed class VaultGraphView : FrameworkElement
         InvalidateVisual();
     }
 
+    private void Pan(Vector delta)
+    {
+        // Move the orbit pivot in the camera's right/up plane at the current depth.
+        var local = new Vector3((float)delta.X, (float)delta.Y, 0) / (float)(Fit * zoom);
+        pan -= Vector3.TransformNormal(local, Matrix4x4.Transpose(View));
+        InvalidateVisual();
+    }
+
+    private void SetView(double heading, double elevation)
+    {
+        targetYaw = yaw + Math.IEEERemainder(heading - yaw, Math.Tau);
+        targetPitch = elevation;
+        orthographic = true;
+        StartMotion();
+    }
+
+    public void FrameSelection()
+    {
+        if (!positions.ContainsKey(selection)) return;
+        pivotPath = selection;
+        pan = Vector3.Zero;
+        double radius = sizes.TryGetValue(selection, out var bounds) ? bounds.Outer : 25;
+        SetZoom(extent / Math.Max(25, radius));
+    }
+
     public void ResetView()
     {
+        pivotPath = "";
+        pan = Vector3.Zero;
+        orthographic = false;
         targetYaw = yaw + Math.IEEERemainder(DefaultYaw - yaw, Math.Tau);
         targetPitch = DefaultPitch;
         targetZoom = 1;
@@ -281,18 +389,18 @@ public sealed class VaultGraphView : FrameworkElement
         if (orbiting)
         {
             yaw = startYaw = targetYaw = Math.IEEERemainder(yaw + x, Math.Tau);
-            pitch = startPitch = targetPitch = Math.Clamp(pitch + y, -1.45, 1.10);
+            pitch = startPitch = targetPitch = Math.Clamp(pitch + y, -Math.PI / 2, Math.PI / 2);
             InvalidateVisual();
             return;
         }
         targetYaw += x;
-        targetPitch = Math.Clamp(targetPitch + y, -1.45, 1.10);
+        targetPitch = Math.Clamp(targetPitch + y, -Math.PI / 2, Math.PI / 2);
         StartMotion();
     }
 
     private void SetZoom(double value)
     {
-        targetZoom = Math.Clamp(value, .45, 4);
+        targetZoom = Math.Clamp(value, .15, 256);
         StartMotion();
     }
 
@@ -347,8 +455,15 @@ public sealed class VaultGraphView : FrameworkElement
         InvalidateVisual();
     }
 
-    private VaultEntry? Hit(Point position) => projection.Reverse().FirstOrDefault(node =>
-        (node.Center - position).Length <= Math.Max(9, node.Radius + 3))?.Entry;
+    private VaultEntry? Hit(Point position)
+    {
+        // Frontmost visible marker wins over a hidden marker at the same pixel.
+        for (int i = projection.Length - 1; i >= 0; i--)
+            if ((projection[i].Center - position).Length <= projection[i].Radius) return projection[i].Entry;
+        var nearest = projection.MinBy(node => (node.Center - position).LengthSquared);
+        return nearest != null && (nearest.Center - position).Length <= Math.Max(9, nearest.Radius + 3)
+            ? nearest.Entry : null;
+    }
 
     protected override void OnRender(DrawingContext dc)
     {
@@ -357,24 +472,34 @@ public sealed class VaultGraphView : FrameworkElement
         var muted = (Brush)FindResource("Muted");
         var accent = (Brush)FindResource("Accent");
         dc.DrawRectangle(canvas, IsKeyboardFocused ? new Pen(accent, 1) : null, new Rect(RenderSize));
+        if (!SystemParameters.HighContrast && TryFindResource("CoordinateGrid") is Brush pattern)
+            dc.DrawRectangle(pattern, null, new Rect(RenderSize));
 
         bool contrast = SystemParameters.HighContrast;
-        double scale = Math.Max(.001, Math.Min(ActualWidth - 54, (ActualHeight - 54) / .87) / (2 * extent)) * zoom;
-        var view = Matrix4x4.CreateRotationY((float)yaw) * Matrix4x4.CreateRotationX((float)pitch);
+        double scale = Fit * zoom;
+        var view = View;
+        var pivot = Pivot;
         var origin = new Point(ActualWidth / 2, ActualHeight / 2);
-        ProjectedNode Project(VaultEntry entry, int family)
+        double distance = extent * 3.5 / zoom;
+        double nearZ = distance * .965;
+        Vector3 Camera(Vector3 point) => Vector3.Transform(point - pivot, view);
+        double ScaleAt(float z) => orthographic ? scale : scale * distance / (distance - z);
+        Point Screen(Vector3 point) => origin + new Vector(point.X, point.Y) * ScaleAt(point.Z);
+
+        ProjectedNode? Project(VaultEntry entry)
         {
-            var rotated = Vector3.Transform(positions[entry.RelativePath], view);
-            var center = origin + new Vector(rotated.X, rotated.Y) * scale;
-            double radius = entry.RelativePath.Length == 0 ? 14 :
-                entry.IsFolder ? entry.ParentPath.Length == 0 ? 9 : 5 : 3;
-            if (entry.RelativePath.Length != 0)
-                radius *= Math.Clamp(Math.Sqrt(scale * 1.6), .38, 1.3);
-            return new(entry, center, radius, rotated.Z, .84 + .16 * rotated.Z / extent, family);
+            var rotated = Camera(positions[entry.RelativePath]);
+            if (!orthographic && rotated.Z >= nearZ) return null;
+            var center = Screen(rotated);
+            double localScale = ScaleAt(rotated.Z);
+            double radius = entry.RelativePath.Length == 0 ? Math.Min(14, 36 * localScale) :
+                (entry.IsFolder ? entry.ParentPath.Length == 0 ? 9 : 5 : 3) * Math.Min(localScale * 1.45, 1.2);
+            double opacity = Math.Clamp(.83 + .55 * rotated.Z / distance, .38, 1);
+            return new(entry, center, Math.Max(.65, radius), rotated.Z, opacity, localScale);
         }
 
-        projection = orbits.Select(o => Project(o.Entry, o.Family)).OrderBy(n => n.Depth)
-            .Append(Project(VaultWorkspace.Root, 0)).ToArray();
+        projection = orbits.Select(o => Project(o.Entry)).Append(Project(VaultWorkspace.Root))
+            .OfType<ProjectedNode>().OrderBy(n => n.Depth).ToArray();
         var byPath = projection.ToDictionary(node => node.Entry.RelativePath, StringComparer.OrdinalIgnoreCase);
         // Label placement needs to avoid nearby nodes. Bucket them once per frame
         // so a wide Vault does not scan every node for every branch label.
@@ -398,17 +523,50 @@ public sealed class VaultGraphView : FrameworkElement
         }
 
         var activeEdge = new Pen(accent, 1.4);
-        var nodeOutline = new Pen(canvas, 1);
+        var nodeOutline = new Pen(canvas, Math.Min(1, scale));
         var contrastRing = new Pen(muted, 1);
-        foreach (var (parent, radius) in rings)
+        // Project the same circles the nodes travel on. Clip individual
+        // segments at the near plane so zooming through an orbit never mirrors it.
+        foreach (var ring in rings)
         {
-            double size = radius * scale;
-            if (size < 5) continue;
-            var pen = contrast ? contrastRing : parent.Length == 0 ? SolarRing : MoonRing;
-            dc.DrawEllipse(null, pen, byPath[parent].Center, size, size * Math.Abs(Math.Sin(pitch)));
+            string parent = ring.Entry.ParentPath;
+            var center = Camera(positions[parent]);
+            if (!orthographic && center.Z - ring.Radius >= nearZ) continue;
+            double size = ring.Radius * ScaleAt((float)Math.Min(center.Z, nearZ));
+            if (size < 2) continue;
+            int segments = (int)Math.Clamp(8 * Math.Sqrt(size), 20, 256);
+            var geometry = new StreamGeometry();
+            using (var path = geometry.Open())
+            {
+                var previous = center + Vector3.TransformNormal(ring.Offset(0), view);
+                bool connected = false;
+                for (int i = 1; i <= segments; i++)
+                {
+                    var next = center + Vector3.TransformNormal(ring.Offset(Math.Tau * i / segments), view);
+                    var a = previous;
+                    var b = next;
+                    previous = next;
+                    if (!orthographic)
+                    {
+                        if (a.Z >= nearZ && b.Z >= nearZ) { connected = false; continue; }
+                        if (a.Z >= nearZ || b.Z >= nearZ)
+                        {
+                            var clipped = Vector3.Lerp(a, b, (float)((nearZ - a.Z) / (b.Z - a.Z)));
+                            if (a.Z >= nearZ) a = clipped;
+                            else b = clipped;
+                        }
+                    }
+                    if (!connected) path.BeginFigure(Screen(a), false, false);
+                    path.LineTo(Screen(b), true, true);
+                    connected = orthographic || next.Z < nearZ;
+                }
+            }
+            geometry.Freeze();
+            dc.DrawGeometry(null, contrast ? contrastRing : parent.Length == 0 ? SolarRing : MoonRing, geometry);
         }
-        if (selection.Length > 0 && byPath.TryGetValue(selection, out var selected))
-            dc.DrawLine(activeEdge, byPath[selected.Entry.ParentPath].Center, selected.Center);
+        if (selection.Length > 0 && byPath.TryGetValue(selection, out var selected) &&
+            byPath.TryGetValue(selected.Entry.ParentPath, out var owner))
+            dc.DrawLine(activeEdge, owner.Center, selected.Center);
 
         foreach (var reference in references)
             if (byPath.TryGetValue(reference.From, out var from) && byPath.TryGetValue(reference.To, out var to))
@@ -422,9 +580,13 @@ public sealed class VaultGraphView : FrameworkElement
             bool fade = !isRoot && !active && entry.IsFolder;
             if (fade) dc.PushOpacity(node.Opacity);
             var fill = contrast ? (active || isRoot ? accent : ink) :
-                isRoot ? Sun : active ? accent : entry.IsFolder ? Planets[node.Family % Planets.Length] : ink;
-            if (isRoot && !contrast) dc.DrawEllipse(Sunlight, null, node.Center, 46, 46);
-            dc.DrawEllipse(fill, nodeOutline, node.Center, node.Radius, node.Radius);
+                isRoot ? Sun : active ? accent : entry.IsFolder ? BranchBrush : ink;
+            if (isRoot && !contrast) dc.DrawEllipse(Sunlight, null, node.Center, node.Radius * 3.3, node.Radius * 3.3);
+            if (entry.IsFolder && !isRoot)
+                dc.DrawRectangle(fill, nodeOutline, new Rect(node.Center.X - node.Radius, node.Center.Y - node.Radius,
+                    2 * node.Radius, 2 * node.Radius));
+            else
+                dc.DrawEllipse(fill, nodeOutline, node.Center, node.Radius, node.Radius);
             if (active || hover == entry.RelativePath)
                 dc.DrawEllipse(null, new Pen(accent, 1), node.Center, node.Radius + 3, node.Radius + 3);
             if (string.Equals(highlighted, entry.RelativePath, StringComparison.OrdinalIgnoreCase))
@@ -433,7 +595,9 @@ public sealed class VaultGraphView : FrameworkElement
         }
 
         var labelBounds = new List<Rect>();
-        foreach (var node in projection.Where(n => projection.Length <= 12 || n.Entry.ParentPath.Length == 0 ||
+        bool InFocus(VaultEntry entry) => pivotPath.Length > 0 && entry.IsFolder &&
+            string.Equals(entry.ParentPath, pivotPath, StringComparison.OrdinalIgnoreCase);
+        foreach (var node in projection.Where(n => projection.Length <= 12 || n.Entry.ParentPath.Length == 0 || InFocus(n.Entry) ||
                      IsSelected(n.Entry.RelativePath) || n.Entry.RelativePath == hover).OrderByDescending(node => IsSelected(node.Entry.RelativePath))
                      .ThenByDescending(node => node.Entry.RelativePath.Length == 0)
                      .ThenByDescending(node => node.Depth))
@@ -443,7 +607,6 @@ public sealed class VaultGraphView : FrameworkElement
             bool hovered = string.Equals(hover, entry.RelativePath, StringComparison.OrdinalIgnoreCase);
             bool always = active || hovered || entry.RelativePath.Length == 0;
             if (!always && !entry.IsFolder && projection.Length > 8) continue;
-            if (!always && entry.IsFolder && projection.Length > 12 && entry.ParentPath.Length != 0) continue;
             var label = new FormattedText(entry.Label, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
                 LabelTypeface, 13, always || entry.IsFolder ? ink : muted, VisualTreeHelper.GetDpi(this).PixelsPerDip)
             {
@@ -455,10 +618,12 @@ public sealed class VaultGraphView : FrameworkElement
             double right = node.Center.X + node.Radius + 6;
             bool placeRight = ActualWidth - right - 8 >= label.Width || ActualWidth - right > left;
             double available = placeRight ? ActualWidth - right - 8 : left - 8;
-            if (available < 20) continue;
+            if (available < 20 || !new Rect(RenderSize).Contains(node.Center)) continue;
             label.MaxTextWidth = Math.Min(label.MaxTextWidth, available);
-            double gap = entry.ParentPath.Length == 0 && entry.RelativePath.Length > 0
-                ? Math.Max(node.Radius + 5, 38 * scale * Math.Abs(Math.Sin(pitch)) + 6) : node.Radius + 6;
+            double gap = node.Radius + 6;
+            if (!active && !hovered && (entry.ParentPath.Length == 0 || InFocus(entry)) && entry.RelativePath.Length > 0 &&
+                sizes.TryGetValue(entry.RelativePath, out var boundsOfBranch))
+                gap = Math.Max(gap, boundsOfBranch.Outer * node.Scale + 4);
             double x = node.Center.X - label.Width / 2;
             Point[] candidates =
             [

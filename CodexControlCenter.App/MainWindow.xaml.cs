@@ -52,6 +52,7 @@ public partial class MainWindow : Window
                 sourceControl.SetGitHubOutput(_viewModel.GitOutput);
             if (change.PropertyName == nameof(MainViewModel.SelectedSession))
             {
+                if (ModuleContent(ProfilesTab) is AgentProfilesPane studio) studio.ShowParentReport();
                 var id = _viewModel.SelectedSession?.Id;
                 if (ModuleContent(PlanTab) is null) CurrentGoalLabel.Text = _viewModel.SelectedSession?.Name ?? "Select a session";
                 if (id != _workspaceSessionId)
@@ -384,6 +385,7 @@ public partial class MainWindow : Window
     {
         if (_widget is { } existing) { existing.Activate(); return; }
         _widget = new MonitorWidget(_viewModel) { Topmost = _preferences.MonitorOnTop };
+        _widget.MonitorAgents.OpenRequested += OpenAgentStation;
         if (_widget.FindName("MonitorUsage") is ContentControl { Content: UsagePane monitorUsage }) monitorUsage.ShowTokenDetails(Options.Details);
         _widget.AgentRequested += agent =>
         {

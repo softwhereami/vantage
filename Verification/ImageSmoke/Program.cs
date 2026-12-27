@@ -97,6 +97,57 @@ internal static class Program
         Check(moon != moved && Math.Abs(moved.Length() - moon.Length()) < .001 &&
             Math.Abs((positions["A/B/n.md"] - positions["A/B"]).Length() - note.Length()) < .001,
             "Nested folders and notes stay on their own parent rings");
+
+        var sample = new List<VaultEntry> { VaultWorkspace.Root };
+        var categories = Enumerable.Range(0, 6).Select(i => $"category{i}").ToArray();
+        foreach (var category in categories)
+        {
+            sample.Add(new(category, category, true));
+            for (int i = 0; i < 3; i++)
+            {
+                var folder = $"{category}/group{i}";
+                sample.Add(new(folder, folder, true));
+                for (int n = 0; n < (i == 0 ? 24 : 5); n++)
+                    sample.Add(new($"{folder}/{n}.md", $"note{n}", false));
+            }
+        }
+        graph.SetGraph(sample);
+        Check(categories.Select(path => MathF.Round(positions[path].Length())).Distinct().Count() == categories.Length,
+            "Every main category has a dedicated orbit beyond four categories");
+        var files = sample.Where(item => !item.IsFolder).ToArray();
+        float minimum = float.MaxValue;
+        for (int t = 0; t < 240; t += 5)
+        {
+            typeof(VaultGraphView).GetMethod("PositionAt", flags)!.Invoke(graph, [(double)t]);
+            for (int i = 0; i < files.Length; i++)
+                for (int j = 0; j < i; j++)
+                    minimum = Math.Min(minimum, System.Numerics.Vector3.Distance(
+                        positions[files[i].RelativePath], positions[files[j].RelativePath]));
+        }
+        Check(minimum > 17.9f, "File points stay separated across multiple rings and moving subcategories");
+        Check(positions.Values.Any(point => Math.Abs(point.Y) > 1), "Orbits extend out of the ground plane");
+        graph.Measure(new Size(800, 600));
+        graph.Arrange(new Rect(0, 0, 800, 600));
+        Point CenterOf(string path)
+        {
+            graph.UpdateLayout();
+            var bitmap = new RenderTargetBitmap(800, 600, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(graph);
+            var nodes = (Array)typeof(VaultGraphView).GetField("projection", flags)!.GetValue(graph)!;
+            var node = nodes.Cast<object>().Single(item =>
+                ((VaultEntry)item.GetType().GetProperty("Entry")!.GetValue(item)!).RelativePath == path);
+            return (Point)node.GetType().GetProperty("Center")!.GetValue(node)!;
+        }
+        graph.SetSelection("category5");
+        graph.FrameSelection();
+        var center = new Point(400, 300);
+        Check((CenterOf("category5") - center).Length < .01, "Perspective framing centers the selected system");
+        typeof(VaultGraphView).GetMethod("Rotate", flags)!.Invoke(graph, [1.3, 1.2]);
+        var delta = new Vector(73, -42);
+        typeof(VaultGraphView).GetMethod("Pan", flags)!.Invoke(graph, [delta]);
+        Check((CenterOf("category5") - center - delta).Length < .01, "Pan follows screen axes after rotation");
+        graph.ResetView();
+        Check((CenterOf("") - center).Length < .01, "Reset restores the sun after a pan");
     }
 
     private static void VerifyLargeGraph()
