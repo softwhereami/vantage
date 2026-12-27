@@ -17,6 +17,7 @@ public sealed class ImageInputTests
             ]}
             """);
         var models = CodexAppServerConnection.ParseModels(json.RootElement);
+        Assert.Equal("Vision", models[0].DisplayLabel);
         Assert.Collection(models,
             model => Assert.True(model.SupportsImages),
             model => Assert.False(model.SupportsImages),

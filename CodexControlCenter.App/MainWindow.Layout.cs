@@ -47,13 +47,14 @@ public partial class MainWindow
         Add("usage", UsageTab); Add("resource-shelf", ResourcesInspectorTab);
         Add("operations", OperationsTab);
         Add("browser", BrowserTab); Add("virtual-machine", VirtualMachineTab);
-        foreach (var page in new[] { ContextTab, VaultTab, ProfilesTab, PlanTab, SessionsTab, SessionToolsTab, HistorySearchTab, GitTab, ResourcesTab })
+        foreach (var page in new[] { ContextTab, PlanTab, SessionsTab, SessionToolsTab, HistorySearchTab, ResourcesTab })
         {
             CenterTabs.Items.Remove(page);
             _workspacePages.Add(page);
         }
         foreach (var dock in new[] { CenterTabs, InspectorTabs, BottomTabs }) WireDock(dock);
         CenterTabs.SelectedItem = ConversationTab;
+        SyncCenterTabs();
         InspectorTabs.SelectedItem = UsageTab;
         ActivityList.IsVisibleChanged += (_, _) =>
         {
@@ -99,6 +100,42 @@ public partial class MainWindow
         else if (tab == PlanTab) InitializePlan();
     }
 
+    private void CenterTools_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = (Button)sender, Placement = PlacementMode.Bottom };
+        foreach (var tab in CenterTabs.Items.OfType<TabItem>().Where(t => !IsCoreTab(t)))
+        {
+            var item = new MenuItem { Header = WorkspaceName(_moduleNames[tab]), IsChecked = tab.IsSelected };
+            item.Click += (_, _) => ShowTool(tab);
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
+
+    private bool IsCoreTab(TabItem tab) => tab == ConversationTab || tab == EditorTab || tab == ActivityTab;
+
+    private void SyncCenterTabs()
+    {
+        foreach (var tab in CenterTabs.Items.OfType<TabItem>())
+        {
+            Grid.SetColumn(tab, tab == ConversationTab ? 0 : tab == EditorTab ? 1 : tab == ActivityTab ? 2 : 3);
+            if (!IsCoreTab(tab)) tab.Visibility = ShowIf(tab.IsSelected);
+        }
+        SyncVaultIndex();
+    }
+
+    private void SyncVaultIndex()
+    {
+        if (VaultTab.Content is not VaultPane vault) return;
+        bool active = CenterTabs.SelectedItem == VaultTab && CenterTabs.Items.Contains(VaultTab);
+        if (active == (VaultIndexHost.Content != null)) return;
+        vault.DockIndex(active ? VaultIndexHost : null);
+        ProjectIndexHost.Visibility = ShowIf(!active);
+        VaultIndexHost.Visibility = ShowIf(active);
+        TreeKey.ToolTip = active ? "Vault branch index" : "Project files";
+        if (active) ShowNavigation(true);
+    }
+
     private TabControl? OwnerDock(TabItem tab)
     {
         if (_detached.TryGetValue(tab, out var window)) return window.Content as TabControl;
@@ -140,6 +177,7 @@ public partial class MainWindow
         }
         if (dock == BottomTabs && BottomDockRow.Height.Value == 0) SetBottomHeight(_bottomHeight);
         dock.SelectedItem = tab;
+        if (dock == CenterTabs) SyncCenterTabs();
         if (tab == TerminalTab) _ = TerminalPaneControl.OpenAsync();
         if (tab == EditorTab)
         {
@@ -374,7 +412,7 @@ public partial class MainWindow
         switch (preset)
         {
             case "code": Place(EditorTab, CenterTabs); break;
-            case "agents": Place(ActivityTab, CenterTabs); Place(AgentsTab, InspectorTabs); break;
+            case "agents": Place(ProfilesTab, CenterTabs); Place(AgentsTab, InspectorTabs); break;
             case "vault": Place(VaultTab, CenterTabs); break;
             case "sessions": Place(SessionsTab, CenterTabs); Place(UsageTab, InspectorTabs); break;
             default: ShowTool(ConversationTab); if (preset == "conversation") ShowTool(AgentsTab); break;
@@ -508,6 +546,7 @@ public partial class MainWindow
         if (UsageColumn.Width.Value > 0 && InspectorTabs.SelectedItem is TabItem active) EnsureModule(active);
         if (BottomDockRow.Height.Value > 0 && BottomTabs.SelectedItem is TabItem bottom) EnsureModule(bottom);
         if (CenterTabs.SelectedItem is TabItem workspace) EnsureModule(workspace);
+        SyncCenterTabs();
         if(layout.Floating is {Count:>0} floating)
         {
             void RestoreFloating()
@@ -609,6 +648,7 @@ public partial class MainWindow
         if (OwnerDock(tab) is not { } previous || _detached.ContainsKey(tab) || tab == ConversationTab) return;
         var index = previous.Items.IndexOf(tab);
         previous.Items.Remove(tab);
+        tab.Visibility = Visibility.Visible;
         var dock = new TabControl();
         dock.Items.Add(tab);
         var window = new Window
@@ -626,6 +666,7 @@ public partial class MainWindow
             _detached.Remove(tab);
             _returnDock.Remove(tab);
             previous.Items.Insert(Math.Min(index, previous.Items.Count), tab);
+            if (previous == CenterTabs) SyncCenterTabs();
         };
         window.Show();
     }
@@ -637,6 +678,7 @@ public partial class MainWindow
         {
             if (e.OriginalSource != dock || dock.Visibility != Visibility.Visible) return;
             if (dock.SelectedItem is TabItem selected) EnsureModule(selected);
+            if (dock == CenterTabs) SyncCenterTabs();
             if (dock == CenterTabs && DevelopmentView.Visibility == Visibility.Visible &&
                 dock.SelectedItem is TabItem active && _moduleNames.TryGetValue(active, out var key))
                 MarkDestination(key);

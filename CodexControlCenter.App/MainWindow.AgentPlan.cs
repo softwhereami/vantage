@@ -35,11 +35,18 @@ public partial class MainWindow
         foreach (var profile in profiles)
         {
             if (tasks.ContainsKey(profile.Id)) { _viewModel.ReportStatus("Duplicate template ID. Review the saved profiles."); return false; }
-            var heading = Label($"{profile.Name}  /  {profile.Role}");
+            var heading = Label($"{tasks.Count + 1:00}   {profile.Name}   {profile.Role}");
+            heading.FontWeight = FontWeights.SemiBold;
             heading.SetResourceReference(TextBlock.ForegroundProperty,"Accent");
-            content.Children.Add(heading);
+            var card = new StackPanel();
+            var border = new Border { Child = card, BorderThickness = new Thickness(1),
+                Padding = new Thickness(10,6,10,2), Margin = new Thickness(0,0,6,8) };
+            border.SetResourceReference(Border.BorderBrushProperty,"FrameLine");
+            border.SetResourceReference(Border.BackgroundProperty,"Recessed");
+            content.Children.Add(border);
+            card.Children.Add(heading);
             string Describe(string? field) => string.IsNullOrWhiteSpace(field) ? "unspecified" : field;
-            content.Children.Add(Label($"Model {Describe(profile.Model)} · effort {Describe(profile.Effort)} · scope {Describe(profile.Scope)}"));
+            card.Children.Add(Label($"Model {Describe(profile.Model)} · effort {Describe(profile.Effort)} · scope {Describe(profile.Scope)}"));
             var task = new TextBox { AcceptsReturn=true, TextWrapping=TextWrapping.Wrap, Height=62,
                 VerticalScrollBarVisibility=ScrollBarVisibility.Auto, MaxLength=2000, Margin=new Thickness(0,0,0,9),
                 Text=existing?.Tasks?.GetValueOrDefault(profile.Id) ?? "", ToolTip="Optional task for this turn. Blank uses the template and prompt." };
@@ -63,8 +70,9 @@ public partial class MainWindow
                     localItems.FirstOrDefault(item => item.Id == id) is { } item) task.Text = item.Title;
             };
             selectedPlanItems.Add(profile.Id,linked);
-            content.Children.Add(linked);
-            content.Children.Add(task);
+            card.Children.Add(linked);
+            card.Children.Add(Label("Instructions for this turn"));
+            card.Children.Add(task);
         }
         var form = new StackPanel { Children = {
             Label($"{CodexPaths.ProfileName} · {chat.Name} · {access}\n{project ?? "No project"}"),
