@@ -320,6 +320,16 @@ public partial class MainWindow
                 };
                 panel.Children.Add(reader); _ = LoadPaneAsync(chat.Id,_paneLoads.Token);
             }
+            else
+            {
+                var empty = new Grid();
+                empty.SetResourceReference(Panel.BackgroundProperty, "Hatching");
+                var choose = new Button { Content = "+  Choose chat", HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center, ToolTip = pick.ToolTip };
+                choose.Click += (_, _) => pick.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                empty.Children.Add(choose);
+                panel.Children.Add(empty);
+            }
             if (i == 2 && _paneCount == 3 && !compact) Grid.SetColumnSpan(frame,3);
             Place(frame,compact ? 0 : i%2*2,compact ? 0 : i/2*2);
         }

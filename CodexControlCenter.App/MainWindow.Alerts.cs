@@ -67,8 +67,9 @@ public partial class MainWindow
         }
         _toast = notice;
         ToastLabel.Text = $"{notice.Category}  /  {notice.Label}\n{notice.Time.LocalDateTime:T} · {notice.Source}  ↗";
-        EventToast.SetResourceReference(BorderBrushProperty,notice.Category switch { "Error" => "Danger","Complete" => "Accent",_ => "Warning" });
+        EventToast.SetResourceReference(BorderBrushProperty,notice.Category switch { "Error" => "Danger","Complete" => "Success",_ => "Warning" });
         EventToast.Visibility = Visibility.Visible;
+        if (notice.Category == "Complete" && Options.Transitions && CanAnimate) FadeIn(EventToast);
         _toastTimer.Stop(); _toastTimer.Start();
     }
 

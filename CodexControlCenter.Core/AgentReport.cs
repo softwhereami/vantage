@@ -4,6 +4,8 @@ namespace CodexControlCenter.Core;
 public sealed record AgentReport(string Request, string Response, int CompletedTurns, int Tools,
     DateTimeOffset? Started, DateTimeOffset? Finished, UsageSnapshot? Usage, IReadOnlyList<Operation> Recent)
 {
+    public IReadOnlyList<DateTimeOffset> OperationTimes { get; init; } = [];
+
     public static AgentReport From(string id, IEnumerable<ActivityEvent> records, UsageSnapshot? usage)
     {
         var events = records.Where(e => e.SessionId == id).OrderByDescending(e => e.Timestamp)
@@ -20,6 +22,7 @@ public sealed record AgentReport(string Request, string Response, int CompletedT
         return new(Message("UserMessage"), Message("AgentMessage"),
             turns.Where(e => e.Kind != "task_started").DistinctBy(e => e.TurnId ?? e.Id).Count(),
             actions.Count(x => x.Group == "Tool"), start?.Timestamp, end?.Timestamp,
-            usage?.SessionId == id ? usage : null, actions.Take(8).ToArray());
+            usage?.SessionId == id ? usage : null, actions.Take(8).ToArray())
+            { OperationTimes = actions.Select(action => action.At).ToArray() };
     }
 }

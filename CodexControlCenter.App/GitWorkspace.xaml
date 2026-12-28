@@ -49,7 +49,7 @@
             </DataTemplate.Triggers>
         </DataTemplate>
     </UserControl.Resources>
-    <Grid Margin="5" Background="{DynamicResource CoordinateGrid}">
+    <Grid Margin="5" Background="{DynamicResource BranchGuides}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
@@ -79,9 +79,9 @@
         </StackPanel>
         </local:ConsoleFrame>
         <local:ConsoleFrame Grid.Row="1" Background="{DynamicResource Recessed}" BorderBrush="{DynamicResource FrameLine}" BorderThickness="1">
-        <Grid Background="{DynamicResource CoordinateGrid}">
+        <Grid Background="{DynamicResource BranchGuides}">
             <TextBlock x:Name="Empty" Text="Choose a project to view Git changes." Foreground="{DynamicResource Muted}"
-                       TextWrapping="Wrap" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="5,6"/>
+                       TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="12,6" FontFamily="{DynamicResource TechFont}"/>
             <ItemsControl x:Name="Changes" ItemTemplate="{StaticResource ChangeRow}"
                           AutomationProperties.Name="Git file changes" VirtualizingPanel.IsVirtualizing="True"
                           VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel">
@@ -108,7 +108,7 @@
             <local:ConsoleFrame x:Name="CommitBox" Padding="6" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource FrameLine}" BorderThickness="1">
                 <DockPanel LastChildFill="True">
                     <Button x:Name="CommitButton" Content="Commit" DockPanel.Dock="Right" Click="Commit_Click"
-                            Style="{StaticResource PrimaryButton}" Background="{StaticResource Success}"
+                            Style="{StaticResource PrimaryButton}" Background="{DynamicResource Success}"
                             Margin="8,0,0,0" VerticalAlignment="Center" ToolTipService.ShowOnDisabled="True"/>
                     <TextBox x:Name="CommitMessage" AcceptsReturn="True" TextWrapping="Wrap" MaxHeight="73"
                              VerticalScrollBarVisibility="Auto" TextChanged="CommitMessage_Changed"

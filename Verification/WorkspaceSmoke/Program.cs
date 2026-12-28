@@ -144,6 +144,10 @@ internal static class Program
         Call(main,"ShowSystem"); Pump();
         Wait(() => timer.IsEnabled);
         Check(hardware.IsVisible,"Selected process instruments start when shown");
+        hardware.Configure(500,10,false,false,true,false,false,3,true,true);
+        var labels = Descendants(hardware).OfType<TextBlock>().Select(t => t.Text).ToArray();
+        Check(labels.Contains("VANTAGE") && labels.Contains("SYSTEM") && labels.Contains("BUSIEST ENGINE"),
+            "GPU instrument distinguishes app and system usage even in focused mode");
         Call(main,"SelectSide","Chats"); Pump();
         Check(!timer.IsEnabled,"Hidden instruments have no scheduled polling");
         Call(main,"ShowSystem"); Pump();
@@ -245,6 +249,10 @@ internal static class Program
         var rail = (Panel)main.FindName("DestinationRail");
         rail.Children.OfType<Button>().Single(b => b.Tag as string == "profiles").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Pump();
+        Check(rail.Children.OfType<Button>().All(b => Descendants(b).OfType<System.Windows.Shapes.Path>().Any() &&
+            System.Windows.Automation.AutomationProperties.GetName(b).Length > 0),
+            "All destination icons have accessible names");
+        Check(((Border)main.FindName("RailLight")).IsVisible, "Active workspace has a rail indicator");
         var dashboard = Descendants(main).OfType<AgentProfilesPane>().Single(p => p.IsVisible);
         Check(tabs.SelectedItem == main.FindName("ProfilesTab") && ((Grid)main.FindName("DevelopmentView")).IsVisible &&
               ((FrameworkElement)dashboard.FindName("ParentHeader")).IsVisible &&
@@ -268,6 +276,27 @@ internal static class Program
             Pump();
         }
         Navigate("vault");
+        var graph = (VaultGraphView)vault.FindName("Graph");
+        var previousMotion = Application.Current.Resources["AllowMotion"];
+        Application.Current.Resources["AllowMotion"] = false;
+        Pump();
+        Check(!((Button)vault.FindName("OrbitButton")).IsEnabled &&
+              !((System.Diagnostics.Stopwatch)typeof(VaultGraphView).GetField("orbitClock", Private)!.GetValue(graph)!).IsRunning,
+              "Reduced motion stops Vault orbits and disables the pause control");
+        Application.Current.Resources["AllowMotion"] = previousMotion;
+        if (previousMotion is true)
+        {
+            graph.SetGraph([VaultWorkspace.Root, new VaultEntry("sample", "Sample", true)]);
+            graph.Resources["GpuSaver"] = true;
+            typeof(VaultGraphView).GetField("lastInput",Private)!.SetValue(graph,Environment.TickCount64 - 5000);
+            Call(graph,"UpdateMotion");
+            var orbitButton = (Button)vault.FindName("OrbitButton");
+            var orbitSchedule = (DispatcherTimer)typeof(VaultGraphView).GetField("orbitTimer",Private)!.GetValue(graph)!;
+            Check(orbitButton.Content is "Wake" && !orbitSchedule.IsEnabled, "GPU saver suspends idle Vault motion");
+            orbitButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(orbitButton.Content is "Pause", "Wake exits automatic sleep");
+            graph.Resources.Remove("GpuSaver");
+        }
         var index = (ContentControl)main.FindName("VaultIndexHost");
         var projects = (FrameworkElement)main.FindName("ProjectIndexHost");
         Check(vault.IsVisible && index.IsVisible && index.Content == vault.FindName("BranchIndex") && !projects.IsVisible,

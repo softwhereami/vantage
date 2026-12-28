@@ -130,7 +130,7 @@ public partial class PlanPane : UserControl
         OverviewItems.Visibility = OverviewProgress.Visibility = Visibility.Collapsed;
         Editor.Visibility = Visibility.Visible;
         EditorScroll.ScrollToTop();
-        if (SystemParameters.ClientAreaAnimation)
+        if (SystemParameters.ClientAreaAnimation && TryFindResource("AllowMotion") is not false)
             Editor.BeginAnimation(OpacityProperty, new DoubleAnimation(.4, 1, TimeSpan.FromMilliseconds(130)));
     }
 
@@ -143,7 +143,7 @@ public partial class PlanPane : UserControl
 
     private void New_Click(object sender, RoutedEventArgs e)
     {
-        if (SystemParameters.ClientAreaAnimation && sender is Button button)
+        if (SystemParameters.ClientAreaAnimation && TryFindResource("AllowMotion") is not false && sender is Button button)
         {
             button.RenderTransformOrigin = new Point(.5, .5);
             var scale = new ScaleTransform(1, 1);

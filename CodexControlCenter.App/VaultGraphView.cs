@@ -8,12 +8,12 @@ using CodexControlCenter.Core;
 
 namespace CodexControlCenter.App;
 
-public sealed class VaultGraphView : FrameworkElement
+public sealed partial class VaultGraphView : FrameworkElement
 {
     private const double DefaultYaw = .37;
-    private const double DefaultPitch = -.99;
+    private const double DefaultPitch = -.72;
     private static readonly Typeface LabelTypeface = new("Consolas");
-    private static readonly Pen SolarRing = FrozenPen(0x39, 0x58, 0x62, 1);
+    private static readonly Pen SolarRing = FrozenPen(0x45, 0x68, 0x73, 1);
     private static readonly Pen MoonRing = FrozenPen(0x28, 0x40, 0x48, .85);
     private static readonly Brush Sun = Sphere("#FFF8DC", "#FFB555", "#DE7734");
     private static readonly Brush BranchBrush = FrozenBrush(0x8A, 0x9F, 0xA3);
@@ -37,6 +37,9 @@ public sealed class VaultGraphView : FrameworkElement
     private string? hover;
     private string? highlighted;
     private readonly System.Windows.Threading.DispatcherTimer highlightTimer = new() { Interval = TimeSpan.FromSeconds(1.4) };
+    private Brush? trailInk;
+    private Pen[] trailPens = [];
+    private double orbitSeconds;
     private double yaw = DefaultYaw;
     private double pitch = DefaultPitch;
     private double zoom = 1;
@@ -59,17 +62,28 @@ public sealed class VaultGraphView : FrameworkElement
     public event Action<string>? NodeSelected;
     public event Action<string>? NodeOpened;
 
+    private static readonly DependencyProperty AllowMotionProperty = DependencyProperty.Register(
+        "AllowMotion", typeof(bool), typeof(VaultGraphView), new PropertyMetadata(true, (target, _) =>
+        {
+            var graph = (VaultGraphView)target;
+            graph.UpdateMotion();
+            if (!graph.CanAnimate && graph.animating) { graph.StopMotion(); graph.SnapMotion(); }
+            graph.InvalidateVisual();
+        }));
+    private bool CanAnimate => (bool)GetValue(AllowMotionProperty) && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+
     public VaultGraphView()
     {
+        SetResourceReference(AllowMotionProperty, "AllowMotion");
         highlightTimer.Tick += (_, _) => { highlightTimer.Stop(); highlighted = null; InvalidateVisual(); };
-        orbitTimer.Tick += (_, _) =>
+        InitializeLayers();
+        dragTimer.Tick += (_, _) =>
         {
-            orbitTimer.Stop();
-            if (!SystemParameters.ClientAreaAnimation) { UpdateMotion(); return; }
-            PositionAt(orbitClock.Elapsed.TotalSeconds);
-            InvalidateVisual();
+            dragTimer.Stop();
+            if (orbiting && IsVisible && IsLoaded) DrawDragFrame();
         };
-        Loaded += (_, _) => UpdateMotion();
+        SetResourceReference(CameraRateProperty, "VaultCameraFps");
+        orbitTimer.Tick += (_, _) => AnimateOrbits();
         IsEnabledChanged += (_, _) => UpdateMotion();
         MouseEnter += (_, _) => UpdateMotion();
         Focusable = true;
@@ -104,6 +118,9 @@ public sealed class VaultGraphView : FrameworkElement
         {
             rotationAnchor = null;
             orbiting = false;
+            if (!animating) CancelCameraFrame();
+            InvalidateVisual();
+            Wake();
             Cursor = null;
         };
         MouseMove += (_, e) =>
@@ -129,7 +146,7 @@ public sealed class VaultGraphView : FrameworkElement
                 else if (dragModifiers.HasFlag(ModifierKeys.Control))
                 {
                     zoom = targetZoom = Math.Clamp(zoom * Math.Exp(-movement.Y * .01), .15, 256);
-                    InvalidateVisual();
+                    RequestCameraFrame();
                 }
                 else Rotate(movement.X * .009, -movement.Y * .009);
                 e.Handled = true;
@@ -145,7 +162,7 @@ public sealed class VaultGraphView : FrameworkElement
         };
         MouseLeave += (_, _) =>
         {
-            UpdateMotion();
+            Wake();
             hover = null;
             ToolTip = null;
             InvalidateVisual();
@@ -165,6 +182,7 @@ public sealed class VaultGraphView : FrameworkElement
         };
         KeyDown += (_, e) =>
         {
+            Wake();
             switch (e.Key)
             {
                 case Key.Left: Rotate(-.15, 0); break;
@@ -185,11 +203,10 @@ public sealed class VaultGraphView : FrameworkElement
             }
             e.Handled = true;
         };
-        Unloaded += (_, _) => { orbitTimer.Stop(); orbitClock.Stop(); StopMotion(); SnapMotion(); highlightTimer.Stop(); highlighted = null; };
+        Unloaded += (_, _) => { StopMotion(); SnapMotion(); highlightTimer.Stop(); highlighted = null; };
         IsVisibleChanged += (_, _) =>
         {
-            UpdateMotion();
-            if (!IsVisible && animating) { StopMotion(); SnapMotion(); }
+            CheckVisibility();
         };
         IsKeyboardFocusedChanged += (_, _) => InvalidateVisual();
     }
@@ -290,13 +307,14 @@ public sealed class VaultGraphView : FrameworkElement
         PositionAt(orbitClock.Elapsed.TotalSeconds);
         if (!positions.ContainsKey(pivotPath)) ResetView();
         projection = [];
-        orbitTimer.Interval = TimeSpan.FromMilliseconds(orbits.Count > 1000 ? 200 : 40);
+        cachedScene = null;
         UpdateMotion();
         InvalidateVisual();
     }
 
     private void PositionAt(double seconds)
     {
+        orbitSeconds = seconds;
         foreach (var orbit in orbits)
         {
             double angle = orbit.Phase + orbit.Speed * seconds;
@@ -308,28 +326,14 @@ public sealed class VaultGraphView : FrameworkElement
     public void PauseOrbits(bool pause)
     {
         paused = pause;
-        UpdateMotion();
-    }
-
-    private void UpdateMotion()
-    {
-        if (IsLoaded && IsVisible && IsEnabled && !paused && !IsMouseOver &&
-            SystemParameters.ClientAreaAnimation && orbits.Count > 0)
-        {
-            orbitClock.Start();
-            orbitTimer.Start();
-        }
-        else
-        {
-            orbitClock.Stop();
-            orbitTimer.Stop();
-        }
+        Wake();
     }
 
     public void SetSelection(string path)
     {
         if (string.Equals(selection, path, StringComparison.OrdinalIgnoreCase)) return;
         selection = path;
+        Wake();
         InvalidateVisual();
     }
 
@@ -341,7 +345,7 @@ public sealed class VaultGraphView : FrameworkElement
 
     public void Highlight(string path)
     {
-        if (!IsVisible || !SystemParameters.ClientAreaAnimation || !positions.ContainsKey(path)) return;
+        if (!IsVisible || !CanAnimate || !positions.ContainsKey(path)) return;
         highlighted = path;
         highlightTimer.Stop();
         highlightTimer.Start();
@@ -353,7 +357,7 @@ public sealed class VaultGraphView : FrameworkElement
         // Move the orbit pivot in the camera's right/up plane at the current depth.
         var local = new Vector3((float)delta.X, (float)delta.Y, 0) / (float)(Fit * zoom);
         pan -= Vector3.TransformNormal(local, Matrix4x4.Transpose(View));
-        InvalidateVisual();
+        RequestCameraFrame();
     }
 
     private void SetView(double heading, double elevation)
@@ -390,7 +394,7 @@ public sealed class VaultGraphView : FrameworkElement
         {
             yaw = startYaw = targetYaw = Math.IEEERemainder(yaw + x, Math.Tau);
             pitch = startPitch = targetPitch = Math.Clamp(pitch + y, -Math.PI / 2, Math.PI / 2);
-            InvalidateVisual();
+            RequestCameraFrame();
             return;
         }
         targetYaw += x;
@@ -406,7 +410,8 @@ public sealed class VaultGraphView : FrameworkElement
 
     private void StartMotion()
     {
-        if (!SystemParameters.ClientAreaAnimation || !IsLoaded || !IsVisible)
+        Wake();
+        if (!CanAnimate || !IsLoaded || !IsVisible || covered)
         {
             StopMotion();
             SnapMotion();
@@ -416,18 +421,68 @@ public sealed class VaultGraphView : FrameworkElement
         startPitch = pitch;
         startZoom = zoom;
         motionClock.Restart();
-        if (!animating)
+        dragTimer.Stop();
+        animating = true;
+        RequestCameraFrame();
+    }
+
+    // Input updates the camera immediately. Only the latest state needs to be
+    // submitted to WPF at the next frame deadline, even for high-polling mice.
+    private static readonly DependencyProperty CameraRateProperty = DependencyProperty.Register(
+        "CameraRate", typeof(int), typeof(VaultGraphView), new PropertyMetadata(90));
+    private bool cameraPending;
+    private readonly System.Windows.Threading.DispatcherTimer dragTimer = new(System.Windows.Threading.DispatcherPriority.Render);
+    private readonly System.Diagnostics.Stopwatch frameTime = System.Diagnostics.Stopwatch.StartNew();
+    private TimeSpan nextFrame;
+    private bool Navigating => orbiting || animating;
+
+    private void RequestCameraFrame()
+    {
+        if (!Navigating || !IsLoaded)
         {
-            animating = true;
-            CompositionTarget.Rendering += RenderMotion;
+            InvalidateVisual();
+            return;
         }
-        InvalidateVisual();
+        // Direct manipulation should never have to wait for the WPF layout
+        // pass. A one-shot timer flushes the final input between deadlines.
+        if (!animating) { DrawDragFrame(); return; }
+        if (cameraPending) return;
+        cameraPending = true;
+        CompositionTarget.Rendering += RenderMotion;
+    }
+
+    private void CancelCameraFrame()
+    {
+        if (cameraPending) CompositionTarget.Rendering -= RenderMotion;
+        cameraPending = false;
+        dragTimer.Stop();
+    }
+
+    private void DrawDragFrame()
+    {
+        var now = frameTime.Elapsed;
+        if (TakeCameraFrame(now))
+        {
+            dragTimer.Stop();
+            DrawCamera();
+        }
+        else if (!dragTimer.IsEnabled)
+        {
+            dragTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1, Math.Ceiling((nextFrame - now).TotalMilliseconds)));
+            dragTimer.Start();
+        }
     }
 
     private void RenderMotion(object? sender, EventArgs e)
     {
+        if (!IsVisible || !IsLoaded)
+        {
+            StopMotion();
+            return;
+        }
+        if (!TakeCameraFrame(frameTime.Elapsed)) return;
         double t = Math.Clamp(motionClock.Elapsed.TotalMilliseconds / 240, 0, 1);
-        if (!SystemParameters.ClientAreaAnimation || t >= 1)
+        if (!CanAnimate || t >= 1)
         {
             StopMotion();
             SnapMotion();
@@ -437,12 +492,25 @@ public sealed class VaultGraphView : FrameworkElement
         yaw = startYaw + (targetYaw - startYaw) * eased;
         pitch = startPitch + (targetPitch - startPitch) * eased;
         zoom = startZoom + (targetZoom - startZoom) * eased;
-        InvalidateVisual();
+        DrawCamera();
+    }
+
+    private bool TakeCameraFrame(TimeSpan now)
+    {
+        if (now < nextFrame) return false;
+
+        // Keep the deadline anchored to the previous frame so small timing
+        // errors don't accumulate. Drop missed frames after a stall.
+        int rate = Saver ? 30 : Math.Clamp((int)GetValue(CameraRateProperty), 30, 144);
+        if (orbits.Count > 1000) rate = Math.Min(rate, 60);
+        var interval = TimeSpan.FromSeconds(1d / rate);
+        nextFrame = (now - nextFrame >= interval ? now : nextFrame) + interval;
+        return true;
     }
 
     private void StopMotion()
     {
-        if (animating) CompositionTarget.Rendering -= RenderMotion;
+        CancelCameraFrame();
         animating = false;
         motionClock.Stop();
     }
@@ -467,24 +535,134 @@ public sealed class VaultGraphView : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
+        dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
+        DrawCamera();
+    }
+
+    private void DrawCamera()
+    {
+        DrawScene();
+        using var overlay = instruments.RenderOpen();
+        var accent = (Brush)FindResource("Accent");
+        if (IsKeyboardFocused) overlay.DrawRectangle(null, new Pen(accent, 1), new Rect(RenderSize));
+        if (!SystemParameters.HighContrast && ActualWidth >= 320 && ActualHeight >= 155)
+            DrawNavigator(overlay, View, accent, (Brush)FindResource("Muted"));
+    }
+
+    private void DrawScene()
+    {
+        if (ActualWidth <= 0 || ActualHeight <= 0) return;
         var canvas = (Brush)FindResource("Canvas");
         var ink = (Brush)FindResource("Ink");
         var muted = (Brush)FindResource("Muted");
         var accent = (Brush)FindResource("Accent");
-        dc.DrawRectangle(canvas, IsKeyboardFocused ? new Pen(accent, 1) : null, new Rect(RenderSize));
-        if (!SystemParameters.HighContrast && TryFindResource("CoordinateGrid") is Brush pattern)
-            dc.DrawRectangle(pattern, null, new Rect(RenderSize));
 
         bool contrast = SystemParameters.HighContrast;
+        bool single = TryFindResource("SingleAccent") is true;
         double scale = Fit * zoom;
         var view = View;
         var pivot = Pivot;
         var origin = new Point(ActualWidth / 2, ActualHeight / 2);
         double distance = extent * 3.5 / zoom;
+        bool showGrid = !contrast && TryFindResource("CoordinateGrid") is Brush grid && grid != Brushes.Transparent;
         double nearZ = distance * .965;
         Vector3 Camera(Vector3 point) => Vector3.Transform(point - pivot, view);
         double ScaleAt(float z) => orthographic ? scale : scale * distance / (distance - z);
         Point Screen(Vector3 point) => origin + new Vector(point.X, point.Y) * ScaleAt(point.Z);
+
+        bool preview = Navigating;
+        var contrastRing = new Pen(muted, 1);
+        void DrawRing(DrawingContext dc, Orbit ring, Vector3 center, double size, Pen stroke)
+        {
+            int segments = preview ? (int)Math.Clamp(5 * Math.Sqrt(size), 12, 128)
+                                   : (int)Math.Clamp(8 * Math.Sqrt(size), 20, 256);
+            var circle = UnitCircle(segments);
+            var right = Vector3.TransformNormal(Vector3.UnitX, view) * ring.Radius;
+            var forward = Vector3.TransformNormal(ring.Axis, view) * ring.Radius;
+            Vector3 Vertex(int i) => center + circle[i].X * right + circle[i].Y * forward;
+            var geometry = new StreamGeometry();
+            using (var path = geometry.Open())
+            {
+                var previous = Vertex(0);
+                bool connected = false;
+                for (int i = 1; i <= segments; i++)
+                {
+                    var next = Vertex(i);
+                    var a = previous;
+                    var b = next;
+                    previous = next;
+                    if (!orthographic)
+                    {
+                        if (a.Z >= nearZ && b.Z >= nearZ) { connected = false; continue; }
+                        if (a.Z >= nearZ || b.Z >= nearZ)
+                        {
+                            var clipped = Vector3.Lerp(a, b, (float)((nearZ - a.Z) / (b.Z - a.Z)));
+                            if (a.Z >= nearZ) a = clipped;
+                            else b = clipped;
+                        }
+                    }
+                    if (!connected) path.BeginFigure(Screen(a), false, false);
+                    path.LineTo(Screen(b), true, true);
+                    connected = orthographic || next.Z < nearZ;
+                }
+            }
+            geometry.Freeze();
+            dc.DrawGeometry(null, contrast || single ? contrastRing : stroke, geometry);
+        }
+
+        bool navigation = !contrast && ActualWidth >= 320 && ActualHeight >= 155;
+        var scene = new SceneKey(RenderSize, view, pivot, zoom, orthographic, showGrid, single, contrast,
+            canvas, muted, accent, VisualTreeHelper.GetDpi(this).DpiScaleX, preview);
+        if (cachedScene != scene)
+        {
+            using var background = backdrop.RenderOpen();
+            background.PushClip(new RectangleGeometry(new Rect(RenderSize)));
+            background.DrawRectangle(canvas, null, new Rect(RenderSize));
+            if (showGrid)
+                DrawBackdrop(background, muted, view, pivot / extent, orthographic ? 3.5 : distance / extent, scale * distance);
+
+            // Draw the orbital plane in world coordinates, fading it out at close range.
+            if (showGrid && zoom < 3)
+            {
+                var line = FadedPen(muted, Math.Clamp((3 - zoom) * .07, 0, .14), .75);
+                for (int i = -6; i <= 6; i++)
+                {
+                    float a = extent * i / 6;
+                    float b = MathF.Sqrt(Math.Max(0, extent * extent - a * a));
+                    void Draw(Vector3 start, Vector3 end)
+                    {
+                        var p = Camera(start);
+                        var q = Camera(end);
+                        if (orthographic || (p.Z < nearZ && q.Z < nearZ)) background.DrawLine(line, Screen(p), Screen(q));
+                    }
+                    Draw(new(a, 0, -b), new(a, 0, b));
+                    Draw(new(-b, 0, a), new(b, 0, a));
+                }
+            }
+
+            foreach (var ring in rings)
+            {
+                if (ring.Entry.ParentPath.Length != 0) continue;
+                var center = Camera(Vector3.Zero);
+                if (!orthographic && center.Z - ring.Radius >= nearZ) continue;
+                double size = ring.Radius * ScaleAt((float)Math.Min(center.Z, nearZ));
+                if (size >= 2) DrawRing(background, ring, center, size, SolarRing);
+            }
+            background.Pop();
+            cachedScene = scene;
+        }
+
+        // Rasterize only a stationary backdrop. Camera movement and following
+        // a moving branch would otherwise upload a fresh surface every frame.
+        if (pivotPath.Length == 0 && !animating && !orbiting && orbitClock.IsRunning &&
+            ActualWidth * ActualHeight * scene.Dpi * scene.Dpi <= 8_000_000)
+        {
+            if (backdrop.CacheMode is not BitmapCache cache || cache.RenderAtScale != scene.Dpi)
+                backdrop.CacheMode = new BitmapCache(scene.Dpi);
+        }
+        else if (backdrop.CacheMode != null) backdrop.CacheMode = null;
+
+        using var dc = moving.RenderOpen();
 
         ProjectedNode? Project(VaultEntry entry)
         {
@@ -492,8 +670,9 @@ public sealed class VaultGraphView : FrameworkElement
             if (!orthographic && rotated.Z >= nearZ) return null;
             var center = Screen(rotated);
             double localScale = ScaleAt(rotated.Z);
-            double radius = entry.RelativePath.Length == 0 ? Math.Min(14, 36 * localScale) :
-                (entry.IsFolder ? entry.ParentPath.Length == 0 ? 9 : 5 : 3) * Math.Min(localScale * 1.45, 1.2);
+            double radius = entry.RelativePath.Length == 0 ? Math.Clamp(42 * localScale, 5, 14) :
+                entry.IsFolder && entry.ParentPath.Length == 0 ? Math.Clamp(14 * localScale, 3, 11) :
+                (entry.IsFolder ? 5 : 3) * Math.Min(localScale * 1.45, 1.2);
             double opacity = Math.Clamp(.83 + .55 * rotated.Z / distance, .38, 1);
             return new(entry, center, Math.Max(.65, radius), rotated.Z, opacity, localScale);
         }
@@ -524,9 +703,11 @@ public sealed class VaultGraphView : FrameworkElement
 
         var activeEdge = new Pen(accent, 1.4);
         var nodeOutline = new Pen(canvas, Math.Min(1, scale));
-        var contrastRing = new Pen(muted, 1);
-        // Project the same circles the nodes travel on. Clip individual
-        // segments at the near plane so zooming through an orbit never mirrors it.
+        if (!ReferenceEquals(trailInk, accent))
+        {
+            trailInk = accent;
+            trailPens = Enumerable.Range(0, 11).Select(k => FadedPen(accent, (11 - k) * .07, 1.6)).ToArray();
+        }
         foreach (var ring in rings)
         {
             string parent = ring.Entry.ParentPath;
@@ -534,60 +715,47 @@ public sealed class VaultGraphView : FrameworkElement
             if (!orthographic && center.Z - ring.Radius >= nearZ) continue;
             double size = ring.Radius * ScaleAt((float)Math.Min(center.Z, nearZ));
             if (size < 2) continue;
-            int segments = (int)Math.Clamp(8 * Math.Sqrt(size), 20, 256);
-            var geometry = new StreamGeometry();
-            using (var path = geometry.Open())
+            if (parent.Length != 0 && (!preview || size >= 5)) DrawRing(dc, ring, center, size, MoonRing);
+            if (contrast || parent.Length != 0 || !ring.Entry.IsFolder || size < 20) continue;
+            double phase = ring.Phase + ring.Speed * orbitSeconds;
+            var tail = center + Vector3.TransformNormal(ring.Offset(phase), view);
+            for (int k = 1; k <= 10; k += preview ? 3 : 1)
             {
-                var previous = center + Vector3.TransformNormal(ring.Offset(0), view);
-                bool connected = false;
-                for (int i = 1; i <= segments; i++)
+                var next = center + Vector3.TransformNormal(ring.Offset(phase - k * .034), view);
+                if (orthographic || (next.Z < nearZ && tail.Z < nearZ))
                 {
-                    var next = center + Vector3.TransformNormal(ring.Offset(Math.Tau * i / segments), view);
-                    var a = previous;
-                    var b = next;
-                    previous = next;
-                    if (!orthographic)
-                    {
-                        if (a.Z >= nearZ && b.Z >= nearZ) { connected = false; continue; }
-                        if (a.Z >= nearZ || b.Z >= nearZ)
-                        {
-                            var clipped = Vector3.Lerp(a, b, (float)((nearZ - a.Z) / (b.Z - a.Z)));
-                            if (a.Z >= nearZ) a = clipped;
-                            else b = clipped;
-                        }
-                    }
-                    if (!connected) path.BeginFigure(Screen(a), false, false);
-                    path.LineTo(Screen(b), true, true);
-                    connected = orthographic || next.Z < nearZ;
+                    dc.DrawLine(trailPens[k], Screen(tail), Screen(next));
                 }
+                tail = next;
             }
-            geometry.Freeze();
-            dc.DrawGeometry(null, contrast ? contrastRing : parent.Length == 0 ? SolarRing : MoonRing, geometry);
         }
         if (selection.Length > 0 && byPath.TryGetValue(selection, out var selected) &&
             byPath.TryGetValue(selected.Entry.ParentPath, out var owner))
             dc.DrawLine(activeEdge, owner.Center, selected.Center);
 
+        var link = new Pen(accent, 1.3) { DashStyle = new DashStyle([4, 4], -orbitSeconds * 6) };
         foreach (var reference in references)
             if (byPath.TryGetValue(reference.From, out var from) && byPath.TryGetValue(reference.To, out var to))
-                dc.DrawLine(activeEdge, from.Center, to.Center);
+                dc.DrawLine(link, from.Center, to.Center);
 
         foreach (var node in projection)
         {
             var entry = node.Entry;
+            if (node.Center.X < -48 || node.Center.X > ActualWidth + 48 || node.Center.Y < -48 || node.Center.Y > ActualHeight + 48) continue;
             bool isRoot = entry.RelativePath.Length == 0;
             bool active = IsSelected(entry.RelativePath);
-            bool fade = !isRoot && !active && entry.IsFolder;
+            bool fade = !preview && !isRoot && !active && entry.IsFolder;
             if (fade) dc.PushOpacity(node.Opacity);
-            var fill = contrast ? (active || isRoot ? accent : ink) :
+            var fill = contrast || single ? (active || isRoot ? accent : ink) :
                 isRoot ? Sun : active ? accent : entry.IsFolder ? BranchBrush : ink;
-            if (isRoot && !contrast) dc.DrawEllipse(Sunlight, null, node.Center, node.Radius * 3.3, node.Radius * 3.3);
+            if (isRoot && !contrast && !single) dc.DrawEllipse(Sunlight, null, node.Center, node.Radius * 3.3, node.Radius * 3.3);
             if (entry.IsFolder && !isRoot)
                 dc.DrawRectangle(fill, nodeOutline, new Rect(node.Center.X - node.Radius, node.Center.Y - node.Radius,
                     2 * node.Radius, 2 * node.Radius));
             else
-                dc.DrawEllipse(fill, nodeOutline, node.Center, node.Radius, node.Radius);
-            if (active || hover == entry.RelativePath)
+                dc.DrawEllipse(fill, preview && !isRoot && node.Radius < 2 ? null : nodeOutline, node.Center, node.Radius, node.Radius);
+            if (active) DrawTarget(dc, node.Center, node.Radius, activeEdge);
+            else if (hover == entry.RelativePath)
                 dc.DrawEllipse(null, new Pen(accent, 1), node.Center, node.Radius + 3, node.Radius + 3);
             if (string.Equals(highlighted, entry.RelativePath, StringComparison.OrdinalIgnoreCase))
                 dc.DrawEllipse(null, new Pen(accent, 2), node.Center, node.Radius + 7, node.Radius + 7);
@@ -595,6 +763,12 @@ public sealed class VaultGraphView : FrameworkElement
         }
 
         var labelBounds = new List<Rect>();
+        if (navigation)
+        {
+            labelBounds.Add(new Rect(ActualWidth - 72, 0, 72, 72));
+            labelBounds.Add(new Rect(0, ActualHeight - 24, 108, 24));
+            if (ActualHeight >= 245) labelBounds.Add(new Rect(ActualWidth - 72, ActualHeight - 72, 72, 72));
+        }
         bool InFocus(VaultEntry entry) => pivotPath.Length > 0 && entry.IsFolder &&
             string.Equals(entry.ParentPath, pivotPath, StringComparison.OrdinalIgnoreCase);
         foreach (var node in projection.Where(n => projection.Length <= 12 || n.Entry.ParentPath.Length == 0 || InFocus(n.Entry) ||
@@ -620,7 +794,7 @@ public sealed class VaultGraphView : FrameworkElement
             double available = placeRight ? ActualWidth - right - 8 : left - 8;
             if (available < 20 || !new Rect(RenderSize).Contains(node.Center)) continue;
             label.MaxTextWidth = Math.Min(label.MaxTextWidth, available);
-            double gap = node.Radius + 6;
+            double gap = node.Radius + (active ? 10 : 6);
             if (!active && !hovered && (entry.ParentPath.Length == 0 || InFocus(entry)) && entry.RelativePath.Length > 0 &&
                 sizes.TryGetValue(entry.RelativePath, out var boundsOfBranch))
                 gap = Math.Max(gap, boundsOfBranch.Outer * node.Scale + 4);
@@ -644,8 +818,8 @@ public sealed class VaultGraphView : FrameworkElement
                 break;
             }
         }
-        // Let expensive frames finish before scheduling another update.
-        if (orbitClock.IsRunning && !orbitTimer.IsEnabled) orbitTimer.Start();
+        using var radar = locator.RenderOpen();
+        if (navigation && ActualHeight >= 245) DrawRadar(radar, accent, muted);
     }
 
     private bool IsSelected(string path) => string.Equals(path, selection, StringComparison.OrdinalIgnoreCase);

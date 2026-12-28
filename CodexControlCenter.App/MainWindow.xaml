@@ -206,7 +206,13 @@
         </DockPanel>
         </local:ConsoleFrame>
         <DockPanel Grid.Row="1">
-            <UniformGrid x:Name="DestinationRail" DockPanel.Dock="Bottom" Rows="1" Margin="-2,6,-2,0"/>
+            <Grid DockPanel.Dock="Bottom" Margin="-2,6,-2,0" ClipToBounds="True">
+                <UniformGrid x:Name="DestinationRail" Rows="1"/>
+                <Border x:Name="RailLight" Background="{DynamicResource Accent}" Height="3" VerticalAlignment="Bottom"
+                        HorizontalAlignment="Left" Visibility="Collapsed" IsHitTestVisible="False">
+                    <Border.RenderTransform><TranslateTransform/></Border.RenderTransform>
+                </Border>
+            </Grid>
         <Grid>
         <Grid x:Name="DevelopmentView">
             <Grid.RowDefinitions>
@@ -281,8 +287,8 @@
                         <Grid>
                         <ContentControl x:Name="VaultIndexHost" Visibility="Collapsed"
                                         HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
-                        <DockPanel x:Name="ProjectIndexHost" Background="{DynamicResource CoordinateGrid}">
-                            <TextBlock Text="PROJECT EXPLORER" Foreground="{DynamicResource Muted}"
+                        <DockPanel x:Name="ProjectIndexHost" Background="{DynamicResource BranchGuides}">
+                            <TextBlock Text="PROJECT EXPLORER" Style="{StaticResource SectionLabel}" Foreground="{DynamicResource FileInk}"
                                        FontWeight="SemiBold" DockPanel.Dock="Top" Margin="4,0,0,7"/>
                             <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
                                 <Button Content="Choose folder…" Click="ChooseProject_Click" ToolTip="Choose the folder to show and use for new turns"/>
@@ -460,7 +466,8 @@
                         </Border>
                         <StackPanel Margin="0,0,6,0">
                             <DockPanel>
-                                <TextBlock Text="&gt;_  " Foreground="{DynamicResource Accent}" FontFamily="{DynamicResource TechFont}" FontSize="15"/>
+                                <TextBlock Text="{Binding Text, ElementName=WorkspaceSectionLabel}" MaxWidth="135" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Accent}" FontFamily="{DynamicResource TechFont}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center"/>
+                                <TextBlock Text="  /  " Foreground="{DynamicResource Muted}" FontFamily="{DynamicResource TechFont}" FontSize="15"/>
                             <TextBlock x:Name="CurrentGoalLabel" Text="Select a session" Foreground="{DynamicResource Ink}"
                                        FontFamily="{DynamicResource TechFont}" FontSize="15" FontWeight="SemiBold" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" TextTrimming="CharacterEllipsis"/>
                             </DockPanel>
@@ -1052,7 +1059,7 @@
                         </DockPanel>
                     </Border>
                     <Grid>
-                        <Button x:Name="NoAgents" Content="OPEN AGENT STUDIO  ›" Tag="profiles" Click="Module_Click" Style="{StaticResource StatusButton}" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Panel.ZIndex="1"/>
+                        <Button x:Name="NoAgents" Background="{DynamicResource Hatching}" Content="OPEN AGENT STUDIO  ›" Tag="profiles" Click="Module_Click" Style="{StaticResource StatusButton}" Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Panel.ZIndex="1"/>
                         <ListBox ItemsSource="{Binding ChildAgentActivity}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Session agent status">
                             <ListBox.ItemTemplate><DataTemplate>
                                 <Button Click="OpenChildAgent_Click" Tag="{Binding Session}" HorizontalContentAlignment="Stretch" Style="{StaticResource StatusButton}">
@@ -1110,6 +1117,9 @@
                         Click="RequestInbox_Click" ToolTip="Open pending questions and approvals" Style="{StaticResource StatusButton}"/>
                 <Button DockPanel.Dock="Right" x:Name="AlertCenter" Content="[ ALERTS ]" Click="AlertCenter_Click" Style="{StaticResource StatusButton}"/>
                 <Button DockPanel.Dock="Right" Click="Settings_Click" Content="[ F8 SETUP ]" Style="{StaticResource StatusButton}"/>
+                <Path x:Name="ClockPulse" DockPanel.Dock="Right" Data="M0,7 H6 L9,2 L13,12 L16,7 H24"
+                      VerticalAlignment="Center" StrokeThickness="1.4" Stroke="{DynamicResource Success}" Margin="0,0,3,0"
+                      Visibility="{Binding Visibility, ElementName=UtcTime}" ToolTip="Local clock heartbeat"/>
                 <TextBlock x:Name="UtcTime" DockPanel.Dock="Right" Style="{StaticResource SectionLabel}" Margin="7,0" VerticalAlignment="Center"/>
                 <Button DockPanel.Dock="Right" Tag="inspector" Content="[ TELEMETRY ]" Click="Module_Click"
                         Visibility="{Binding Visibility, ElementName=DevelopmentView}"
@@ -1142,12 +1152,12 @@
     <local:ConsoleFrame x:Name="ConsolePrompt" Visibility="Collapsed" VerticalAlignment="Bottom" MaxWidth="820" Margin="15,0,15,40"
                         Background="{DynamicResource Canvas}" BorderBrush="{DynamicResource Phosphor}" BorderThickness="1" Padding="10" PreviewKeyDown="Command_KeyDown">
         <DockPanel>
-            <TextBlock DockPanel.Dock="Top" Text="LOCAL COMMANDS     ↑ ↓ SELECT     TAB COMPLETE     ENTER RUN     ESC CLOSE" Style="{StaticResource SectionLabel}" Margin="3,1,0,6"/>
+            <TextBlock DockPanel.Dock="Top" Text="COMMAND  /  LOCAL      ↑ ↓  SELECT      TAB  COMPLETE      ENTER  RUN      ESC  CLOSE" Style="{StaticResource SectionLabel}" Margin="3,1,0,6"/>
             <DockPanel DockPanel.Dock="Top">
                 <TextBlock Text="&gt; " Foreground="{DynamicResource Warning}" VerticalAlignment="Center" FontFamily="{DynamicResource TechFont}" FontSize="19"/>
                 <TextBox x:Name="CommandText" FontFamily="{DynamicResource TechFont}" FontSize="16" TextChanged="FilterCommands" AutomationProperties.Name="Local command" Height="35" Padding="6,4"/>
             </DockPanel>
-            <ListBox x:Name="Suggestions" Height="165" Margin="0,5,0,0" MouseLeftButtonUp="CommandSelected" AutomationProperties.Name="Suggested commands">
+            <ListBox x:Name="Suggestions" Background="{DynamicResource CoordinateGrid}" Height="165" Margin="0,5,0,0" MouseLeftButtonUp="CommandSelected" AutomationProperties.Name="Suggested commands">
                 <ListBox.ItemTemplate><DataTemplate>
                     <DockPanel Margin="5,3" TextElement.FontFamily="{DynamicResource TechFont}">
                         <TextBlock DockPanel.Dock="Right" Text="{Binding Shortcut}" Foreground="{DynamicResource Muted}"/>
@@ -1158,12 +1168,16 @@
         </DockPanel>
     </local:ConsoleFrame>
     <Border x:Name="BootPanel" Background="{DynamicResource Canvas}" Visibility="Collapsed" IsHitTestVisible="False">
-        <StackPanel Width="390" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Grid Background="{DynamicResource Blueprint}">
+        <local:ConsoleFrame Width="440" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24" Background="{DynamicResource Recessed}" BorderThickness="1" BorderBrush="{DynamicResource FrameLine}">
+        <StackPanel>
             <Image Source="/CodexControlCenter.App;component/Assets/Vantage-dark-256.png" Width="112" Height="112" HorizontalAlignment="Left" Margin="0,0,0,16" RenderOptions.BitmapScalingMode="HighQuality"/>
             <TextBlock Text="VANTAGE  /  CODEX OPERATIONS" FontFamily="{DynamicResource TechFont}" FontSize="20" Foreground="{DynamicResource Phosphor}" Margin="0,0,0,12"/>
             <TextBlock x:Name="BootText" FontFamily="{DynamicResource TechFont}" FontSize="14" Foreground="{DynamicResource Muted}"/>
+            <ProgressBar x:Name="BootProgress" Style="{StaticResource UsageMeter}" Maximum="3" Height="5" Margin="0,12,0,0"/>
         </StackPanel>
+        </local:ConsoleFrame>
+        </Grid>
     </Border>
     </Grid>
 </Window>
-

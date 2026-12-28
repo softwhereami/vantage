@@ -101,6 +101,12 @@ public partial class GitWorkspace : UserControl
             _repository = null;
             Branch.Text = "";
             Changes.ItemsSource = null;
+            if (ex.Message.Contains("not a git repository", StringComparison.OrdinalIgnoreCase))
+            {
+                SetEmpty("Choose a Git repository in TREE to see its branches and changes.");
+                ShowFeedback("");
+                return;
+            }
             SetEmpty("Git status unavailable.");
             ShowFeedback(string.IsNullOrWhiteSpace(ex.Message) ? "Git could not read this project." : ex.Message, isError: true);
         }

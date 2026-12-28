@@ -22,7 +22,9 @@ public partial class MainWindow
         int ShellSize = 14, int Scrollback = 3000, bool Blink = true, string Cursor = "block",
         bool CommandKeys = true, bool CtrlEnter = false, int AgentSeconds = 2,
         bool AlwaysOnTop = false, int PromptHeight = 150, bool Details = true, bool Mirror = false,
-        bool Recent = true, bool Trace = true, bool TranscriptTools = true, bool ProcessFocus = false);
+        bool Recent = true, bool Trace = true, bool TranscriptTools = true, bool ProcessFocus = false,
+        bool IconsOnly = false, bool SingleAccent = false, bool ReduceMotion = false, bool GpuSaver = false,
+        int VaultCameraFps = 90);
 
     private static readonly StationOptions Defaults = new();
     private StationOptions Options => _preferences.Station ?? Defaults;
@@ -38,7 +40,7 @@ public partial class MainWindow
     private bool _followProject = true;
     private ProjectNode? _disk;
     private int _diskRequest;
-    private static bool CanAnimate => SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
+    private bool CanAnimate => !Options.ReduceMotion && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
     private static Visibility ShowIf(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
 
     private static readonly (string Key, string Title, string Tip)[] Stations =
@@ -61,6 +63,7 @@ public partial class MainWindow
             button.Click += Module_Click;
             DestinationRail.Children.Add(button);
         }
+        DestinationRail.SizeChanged += (_, _) => PositionRailLight(false);
         MarkDestination("development");
         SetDiskFollow(true);
         _viewModel.ProjectRoots.CollectionChanged += (_, _) => { if (_followProject) ResetDirectory(); };
@@ -79,6 +82,27 @@ public partial class MainWindow
         };
     }
 
+    private void PositionRailLight(bool animate)
+    {
+        var active = DestinationRail.Children.OfType<Button>().FirstOrDefault(System.Windows.Controls.Primitives.Selector.GetIsSelected);
+        if (active is null || DestinationRail.Visibility != Visibility.Visible || DestinationRail.ActualWidth <= 0)
+        {
+            RailLight.Visibility = Visibility.Collapsed;
+            return;
+        }
+        double cell = DestinationRail.ActualWidth / Stations.Length;
+        var movement = (TranslateTransform)RailLight.RenderTransform;
+        double from = movement.X;
+        double to = DestinationRail.Children.IndexOf(active) * cell + 2;
+        RailLight.Width = Math.Max(0, cell - 4);
+        movement.BeginAnimation(TranslateTransform.XProperty, null);
+        movement.X = to;
+        if (animate && RailLight.IsVisible && CanAnimate && Options.Transitions && Math.Abs(to - from) > 1)
+            movement.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(155))
+                { EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
+        RailLight.Visibility = Visibility.Visible;
+    }
+
     private static string KeyLegend(int index) => "1234567890-="[index].ToString();
 
     private void ApplyStation()
@@ -93,6 +117,7 @@ public partial class MainWindow
         ClockPanel.Visibility = ShowIf(o.Clock);
         UtcTime.Visibility = ShowIf(o.SecondClock);
         DestinationRail.Visibility = ShowIf(o.Keys);
+        PositionRailLight(false);
         Scanlines.Visibility = ShowIf(o.Scanlines && !SystemParameters.HighContrast);
         PromptField.MaxHeight = Math.Clamp(o.PromptHeight, 60, 250);
         PromptField.ToolTip = o.CtrlEnter ? "Ctrl+Enter to send · Enter for a new line" : "Enter to send · Shift+Enter for a new line";
@@ -121,25 +146,50 @@ public partial class MainWindow
         _appliedOptions = o;
     }
 
+    private static Geometry StationIcon(string key)
+    {
+        var icon = Geometry.Parse(key switch
+        {
+            "development" => "M1,2 H15 V12 H8 L4,15 V12 H1 Z M4,5 L6,7 L4,9 M8,9 H12",
+            "files" => "M1,4 V2 H6 L8,4 H14 V6 M1,4 V14 H13 L15,6 H3 L1,14",
+            "code-search" => "M11,6 A5,5 0 1 1 1,6 A5,5 0 1 1 11,6 M10,10 L15,15",
+            "plan" => "M1,4 L3,6 L6,2 M8,4 H15 M1,10 H5 V14 H1 Z M8,12 H15",
+            "profiles" => "M5,1 H11 V6 H5 Z M8,6 V9 M3,11 V9 H13 V11 M1,11 H5 V15 H1 Z M11,11 H15 V15 H11 Z",
+            "vault" => "M15,8 A7,7 0 1 1 1,8 A7,7 0 1 1 15,8 M10,8 A2,2 0 1 1 6,8 A2,2 0 1 1 10,8 M10,1 H14 V5 H10 Z",
+            "git" => "M5,3 A2,2 0 1 1 1,3 A2,2 0 1 1 5,3 M5,13 A2,2 0 1 1 1,13 A2,2 0 1 1 5,13 M3,5 V11 M3,10 C3,6 12,10 12,5 M14,3 A2,2 0 1 1 10,3 A2,2 0 1 1 14,3",
+            "browser" => "M15,8 A7,7 0 1 1 1,8 A7,7 0 1 1 15,8 M1,8 H15 M8,1 Q2,8 8,15 Q14,8 8,1",
+            "virtual-machine" => "M1,2 H15 V12 H1 Z M8,12 V15 M5,15 H11",
+            "context" => "M1,5 L8,1 L15,5 L8,9 Z M1,8 L8,12 L15,8 M1,11 L8,15 L15,11",
+            "terminal" => "M2,3 L7,8 L2,13 M8,13 H15",
+            _ => "M0,8 H4 L6,2 L9,14 L12,8 H16"
+        });
+        icon.Freeze();
+        return icon;
+    }
+
     private void RefreshStationKeys()
     {
         var o = Options;
-        var narrow = ActualWidth is > 0 and < 1060;
+        var narrow = ActualWidth is > 0 and < 1200;
         for (var i = 0; i < Stations.Length; i++)
         {
             var button = (Button)DestinationRail.Children[i];
             button.ToolTip = Stations[i].Tip + (o.CommandKeys ? "   Alt+" + KeyLegend(i) : "");
             System.Windows.Automation.AutomationProperties.SetAcceleratorKey(button, o.CommandKeys ? "Alt+" + KeyLegend(i) : "");
             System.Windows.Automation.AutomationProperties.SetName(button, Stations[i].Tip);
-            var row = new DockPanel { LastChildFill = true };
-            if (o.KeyHints && o.CommandKeys && !narrow)
+            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            var glyph = new System.Windows.Shapes.Path { Data = StationIcon(Stations[i].Key), Width = 16, Height = 16,
+                StrokeThickness = 1.3, StrokeLineJoin = PenLineJoin.Round, VerticalAlignment = VerticalAlignment.Center };
+            glyph.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground") { Source = button });
+            row.Children.Add(glyph);
+            if (!o.IconsOnly)
             {
-                var number = new TextBlock { Text = KeyLegend(i), FontSize = 11, Opacity = .78,
-                    Margin = new Thickness(1,0,4,0), VerticalAlignment = VerticalAlignment.Center };
-                row.Children.Add(number);
+                row.Children.Add(new TextBlock { Text = Stations[i].Title, Margin = new Thickness(5,0,0,0),
+                    VerticalAlignment = VerticalAlignment.Center, FontSize = narrow ? 11 : 12 });
+                if (o.KeyHints && o.CommandKeys && !narrow)
+                    row.Children.Add(new TextBlock { Text = KeyLegend(i), FontSize = 10, Opacity = .78,
+                        Margin = new Thickness(6,0,0,0), VerticalAlignment = VerticalAlignment.Top });
             }
-            row.Children.Add(new TextBlock { Text = Stations[i].Title, HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis });
             button.Content = row;
         }
     }
@@ -449,12 +499,14 @@ public partial class MainWindow
     {
         if (!Options.Boot || !CanAnimate || !IsVisible) return;
         BootPanel.Visibility = Visibility.Visible;
+        BootProgress.Value = 0;
         BootText.Text = $"LOCAL  /  {DateTimeOffset.Now:HH:mm:ss zzz}\n";
         foreach (var line in new[] { $"DISPLAY  /  {(Options.Scheme ?? Defaults.Scheme).ToUpperInvariant()}",
             $"PROCESSORS  /  {Environment.ProcessorCount} LOGICAL", $"COMMANDS  /  {LocalCommands().Length} AVAILABLE" })
         {
             await Task.Delay(170);
             if (!BootPanel.IsVisible) return;
+            BootProgress.Value++;
             BootText.Text += line + "\n";
         }
         await Task.Delay(290);

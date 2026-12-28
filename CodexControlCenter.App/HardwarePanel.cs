@@ -45,7 +45,7 @@ public sealed class HardwarePanel : UserControl
 
     private readonly StackPanel _content = new();
     private readonly DispatcherTimer _timer = new();
-    private readonly Queue<(DateTimeOffset Time, double? Cpu, double? Ram, double? Gpu, double? Down, double? Up)> _history = new();
+    private readonly Queue<(DateTimeOffset Time, double? Cpu, double? Ram, double? Gpu, double? AppGpu, double? Down, double? Up)> _history = new();
     private HardwareSampler? _sampler;
     private bool _focused;
     private bool _busy;
@@ -130,10 +130,10 @@ public sealed class HardwarePanel : UserControl
         try
         {
             var browserIds = focused ? WebViewProcessIds() : null;
-            var snapshot = await Task.Run(() => sampler.Sample(cpu && !focused, ram, gpu && !focused, network && !focused, processes, focused,browserIds));
+            var snapshot = await Task.Run(() => sampler.Sample(cpu && !focused, ram, gpu, network && !focused, processes, focused,browserIds));
             if (generation != _generation || !IsVisible) return;
             _last = snapshot;
-            _history.Enqueue((snapshot.Time, snapshot.Cpu, snapshot.RamPercent, snapshot.Gpu, snapshot.Down, snapshot.Up));
+            _history.Enqueue((snapshot.Time, snapshot.Cpu, snapshot.RamPercent, snapshot.Gpu, snapshot.AppGpu, snapshot.Down, snapshot.Up));
             while (_history.Count > 1 && (snapshot.Time - _history.Peek().Time).TotalSeconds > _historySeconds)
                 _history.Dequeue();
             Draw(snapshot);
@@ -166,9 +166,16 @@ public sealed class HardwarePanel : UserControl
             AddMetric("MEMORY", sample?.RamPercent is double ram ? $"{ram:0.0}%" : "--", capacity,
                 _history.Select(x => x.Ram), 100, "Accent");
         }
-        if (_gpu && !_focused)
-            AddMetric("GPU", sample?.Gpu is double gpu ? $"{gpu:0.0}%" : "--", "BUSIEST ENGINE",
-                _history.Select(x => x.Gpu), 100, "Warning");
+        if (_gpu)
+        {
+            static string Percent(double? value) => value is double v ? $"{v:0.0}%" : "--";
+            _content.Children.Add(Heading("GPU", "BUSIEST ENGINE"));
+            var app = Row("VANTAGE", Percent(sample?.AppGpu), "Accent");
+            ToolTipService.SetToolTip(app, "This Vantage process only. Separate WebView and Codex processes are excluded.");
+            _content.Children.Add(app);
+            _content.Children.Add(Row("SYSTEM", Percent(sample?.Gpu), "Warning"));
+            AddTrace(_history.Select(x => x.AppGpu), 100, "Accent", _history.Select(x => x.Gpu));
+        }
         if (_network && !_focused)
         {
             var down = sample?.Down is double d ? FormatRate(d) : "--";
@@ -228,6 +235,11 @@ public sealed class HardwarePanel : UserControl
         var description = Label(detail, "Muted", 10);
         description.Margin = new Thickness(0, 1, 0, 3);
         _content.Children.Add(description);
+        AddTrace(values, scale, brush, second);
+    }
+
+    private void AddTrace(IEnumerable<double?> values, double scale, string brush, IEnumerable<double?>? second)
+    {
         if (!_graphs) return;
         var chart = new InstrumentTrace(values.ToArray(), second?.ToArray(), _history.Select(x => x.Time).ToArray(), _historySeconds, scale, brush) { Height = 42, Margin = new Thickness(0, 1, 0, 5) };
         chart.ToolTip = $"{_historySeconds}s maximum history · gaps mean no reading";
@@ -278,7 +290,7 @@ internal sealed class InstrumentTrace(double?[] first, double?[]? second, DateTi
 
 internal sealed record HardwareProcess(string Name, double? Cpu, long Memory);
 internal sealed record HardwareSnapshot(DateTimeOffset Time, double? Cpu, double? RamPercent, ulong? MemoryTotal,
-    ulong? MemoryUsed, double? Gpu, double? Down, double? Up, IReadOnlyList<HardwareProcess> Processes);
+    ulong? MemoryUsed, double? Gpu, double? AppGpu, double? Down, double? Up, IReadOnlyList<HardwareProcess> Processes);
 
 internal sealed class HardwareSampler : IDisposable
 {
@@ -289,12 +301,19 @@ internal sealed class HardwareSampler : IDisposable
     private IntPtr _gpuQuery, _gpuCounter;
     private bool _gpuAttempted, _disposed;
 
+    internal static (ulong Total, ulong Used)? PhysicalMemory()
+    {
+        var state = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
+        return GlobalMemoryStatusEx(ref state) && state.TotalPhysical > 0
+            ? (state.TotalPhysical, state.TotalPhysical - Math.Min(state.AvailablePhysical, state.TotalPhysical)) : null;
+    }
+
     public HardwareSnapshot Sample(bool cpu, bool ram, bool gpu, bool network, bool processes, bool focused = false,IReadOnlySet<int>? browserIds = null)
     {
         lock (_sync)
         {
             if (_disposed) throw new ObjectDisposedException(nameof(HardwareSampler));
-            double? cpuValue = null, memoryPercent = null, gpuValue = null, down = null, up = null;
+            double? cpuValue = null, memoryPercent = null, down = null, up = null;
             ulong? memoryTotal = null, memoryUsed = null;
             var tick = Stopwatch.GetTimestamp();
             if (cpu && GetSystemTimes(out var idle, out var kernel, out var user))
@@ -306,15 +325,11 @@ internal sealed class HardwareSampler : IDisposable
                 }
                 _lastCpu = (idle, kernel, user);
             }
-            if (ram)
+            if (ram && PhysicalMemory() is { } memory)
             {
-                var state = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
-                if (GlobalMemoryStatusEx(ref state) && state.TotalPhysical > 0)
-                {
-                    memoryTotal = state.TotalPhysical;
-                    memoryUsed = state.TotalPhysical - Math.Min(state.AvailablePhysical, state.TotalPhysical);
-                    memoryPercent = memoryUsed * 100d / memoryTotal;
-                }
+                memoryTotal = memory.Total;
+                memoryUsed = memory.Used;
+                memoryPercent = memoryUsed * 100d / memoryTotal;
             }
             if (network)
             {
@@ -383,36 +398,38 @@ internal sealed class HardwareSampler : IDisposable
                 memoryUsed = (ulong)rows.Sum(r => r.Memory);
                 memoryPercent = memoryTotal is > 0 ? 100d * memoryUsed / memoryTotal : null;
             }
-            if (gpu) gpuValue = ReadGpu();
-            return new HardwareSnapshot(DateTimeOffset.UtcNow, cpuValue, memoryPercent, memoryTotal, memoryUsed, gpuValue, down, up,
+            var (gpuValue, appGpuValue) = gpu ? ReadGpu() : default;
+            return new HardwareSnapshot(DateTimeOffset.UtcNow, cpuValue, memoryPercent, memoryTotal, memoryUsed, gpuValue, appGpuValue, down, up,
                 rows.OrderByDescending(x => x.Cpu ?? -1).ThenByDescending(x => x.Memory).Take(15).ToArray());
         }
     }
 
     // PDH exposes per-process GPU engine counters. Aggregate processes sharing the same engine,
     // then display the busiest engine to avoid presenting a sum across independent engines as GPU utilization.
-    private double? ReadGpu()
+    private (double? SystemPeak, double? AppPeak) ReadGpu()
     {
         if (!_gpuAttempted)
         {
             _gpuAttempted = true;
-            if (PdhOpenQuery(null, IntPtr.Zero, out _gpuQuery) != 0) return null;
+            if (PdhOpenQuery(null, IntPtr.Zero, out _gpuQuery) != 0) return default;
             if (PdhAddEnglishCounter(_gpuQuery, @"\GPU Engine(*)\Utilization Percentage", IntPtr.Zero, out _gpuCounter) != 0)
             {
                 PdhCloseQuery(_gpuQuery);
                 _gpuQuery = IntPtr.Zero;
-                return null;
+                return default;
             }
         }
-        if (_gpuQuery == IntPtr.Zero || PdhCollectQueryData(_gpuQuery) != 0) return null;
+        if (_gpuQuery == IntPtr.Zero || PdhCollectQueryData(_gpuQuery) != 0) return default;
         uint size = 0, count = 0;
         PdhGetFormattedCounterArray(_gpuCounter, 0x00000200, ref size, ref count, IntPtr.Zero);
-        if (size == 0 || size > 16_000_000) return null;
+        if (size == 0 || size > 16_000_000) return default;
         var buffer = Marshal.AllocHGlobal((int)size);
         try
         {
-            if (PdhGetFormattedCounterArray(_gpuCounter, 0x00000200, ref size, ref count, buffer) != 0) return null;
+            if (PdhGetFormattedCounterArray(_gpuCounter, 0x00000200, ref size, ref count, buffer) != 0) return default;
             var groups = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            var own = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            var prefix = $"pid_{Environment.ProcessId}_";
             var stride = Marshal.SizeOf<CounterItem>();
             for (var i = 0; i < count; i++)
             {
@@ -422,9 +439,14 @@ internal sealed class HardwareSampler : IDisposable
                 if (string.IsNullOrWhiteSpace(name)) continue;
                 var marker = name.IndexOf("_luid_", StringComparison.OrdinalIgnoreCase);
                 var engine = marker >= 0 ? name[marker..] : name;
-                groups[engine] = groups.GetValueOrDefault(engine) + Math.Max(0, item.Value);
+                var usage = Math.Max(0, item.Value);
+                groups[engine] = groups.GetValueOrDefault(engine) + usage;
+                if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    own[engine] = own.GetValueOrDefault(engine) + usage;
             }
-            return groups.Count == 0 ? null : Math.Clamp(groups.Values.Max(), 0, 100);
+            static double? Peak(Dictionary<string, double> engines) =>
+                engines.Count == 0 ? null : Math.Min(100, engines.Values.Max());
+            return (Peak(groups), Peak(own));
         }
         finally { Marshal.FreeHGlobal(buffer); }
     }
@@ -466,6 +488,3 @@ internal sealed class HardwareSampler : IDisposable
     [DllImport("pdh.dll")]
     private static extern uint PdhCloseQuery(IntPtr query);
 }
-
-
-
