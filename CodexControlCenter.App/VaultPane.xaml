@@ -102,7 +102,7 @@
                 <DockPanel Margin="5,3">
                     <WrapPanel DockPanel.Dock="Right">
                         <Button x:Name="OrbitButton" Content="Pause" Click="ToggleOrbits"
-                                IsEnabled="{DynamicResource {x:Static SystemParameters.ClientAreaAnimationKey}}"
+                                IsEnabled="{DynamicResource AllowMotion}"
                                 ToolTip="Pause or resume orbits. Hovering also pauses motion."/>
                         <Button Content="Frame" Click="FrameGraph" ToolTip="Frame selected (period)"/>
                         <Button Content="Reset" Click="ResetGraph" ToolTip="Reset camera (Home)"/>

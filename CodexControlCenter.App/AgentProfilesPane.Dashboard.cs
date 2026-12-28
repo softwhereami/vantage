@@ -46,6 +46,9 @@ public partial class AgentProfilesPane
 
     internal void ShowParentReport()
     {
+        if (IsVisible)
+            Capacity.Text = HardwareSampler.PhysicalMemory() is { } memory
+                ? $"RAM  {(memory.Total - memory.Used) / 1073741824d:F1} GiB FREE" : "RAM  —";
         if (_observedAgent is not null || _draft is not null) return;
         var model = SessionModel;
         var chat = model?.SelectedSession;
@@ -67,7 +70,12 @@ public partial class AgentProfilesPane
         public string Request { get; private set; } = "Waiting for records…";
         public string Response => report?.Response ?? "";
         public string Coverage { get; private set; } = "Reading local activity…";
+        public IReadOnlyList<DateTimeOffset> OperationTimes => report?.OperationTimes ?? [];
         public IReadOnlyList<Operation> Recent => report?.Recent ?? [];
+        private double? ContextUsage => report?.Usage is { LastContextTokens: long used, ContextWindowTokens: > 0 } usage
+            ? Math.Clamp(100d * used / usage.ContextWindowTokens.Value, 0, 100) : null;
+        public double ContextPercent => ContextUsage ?? 0;
+        public string ContextLabel => ContextUsage is double value ? $"CONTEXT  {value:F0}%" : "CONTEXT  —";
         public string Progress => report is null ? "—" : $"{report.CompletedTurns} completed";
         public string Tools => report?.Tools.ToString("N0") ?? "—";
         public string Tokens => report?.Usage is not { } usage ? "Unreported" :
@@ -121,7 +129,7 @@ public partial class AgentProfilesPane
     private void UpdateOverview()
     {
         int pending = _observedRows.Count(r => r.Pending);
-        Overview.Text = $"{_observedRows.Length} agents · {_profiles.Count} templates" +
+        Overview.Text = $"{_observedRows.Length} {(_observedRows.Length == 1 ? "agent" : "agents")} · {_profiles.Count} {(_profiles.Count == 1 ? "template" : "templates")}" +
             (pending > 0 ? $" · {pending} pending" : "");
     }
 

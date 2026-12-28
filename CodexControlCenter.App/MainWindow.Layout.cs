@@ -71,7 +71,7 @@ public partial class MainWindow
         SizeChanged += (_, change) =>
         {
             AdaptWorkbenchWidth();
-            if ((change.PreviousSize.Width < 1060) != (ActualWidth < 1060) || change.PreviousSize.Width == 0) RefreshStationKeys();
+            if ((change.PreviousSize.Width < 1200) != (ActualWidth < 1200) || change.PreviousSize.Width == 0) RefreshStationKeys();
             ResizeDeck();
         };
         MarkDestination("development");
@@ -221,10 +221,11 @@ public partial class MainWindow
         {
             var active = Equals(button.Tag, destination);
             System.Windows.Controls.Primitives.Selector.SetIsSelected(button, active);
-            button.SetResourceReference(Control.BackgroundProperty, active ? "Phosphor" : "Canvas");
+            button.SetResourceReference(Control.BackgroundProperty, active ? "Selected" : "Canvas");
             button.SetResourceReference(Control.BorderBrushProperty, active ? "Accent" : "Line");
-            button.SetResourceReference(Control.ForegroundProperty, active ? "ActionInk" : "Phosphor");
+            button.SetResourceReference(Control.ForegroundProperty, active ? "Phosphor" : "Muted");
         }
+        PositionRailLight(true);
     }
 
     private string WorkspaceName(string key) => key switch

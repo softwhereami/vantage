@@ -68,6 +68,7 @@ public partial class VaultPane : UserControl
             TryVaultAction(() => Reveal(""));
             Graph.Focus();
         };
+        Graph.SleepChanged += _ => UpdateOrbitButton();
         Graph.NodeSelected += path => TryVaultAction(() => Reveal(path));
         Graph.NodeOpened += path => TryVaultAction(() =>
         {
@@ -1160,9 +1161,17 @@ public partial class VaultPane : UserControl
 
     private void ToggleOrbits(object sender, RoutedEventArgs e)
     {
-        orbitsPaused = !orbitsPaused;
+        orbitsPaused = !Graph.Sleeping && !orbitsPaused;
         Graph.PauseOrbits(orbitsPaused);
-        OrbitButton.Content = orbitsPaused ? "Resume" : "Pause";
+        UpdateOrbitButton();
+    }
+
+    private void UpdateOrbitButton()
+    {
+        OrbitButton.Content = Graph.Sleeping ? "Wake" : orbitsPaused ? "Resume" : "Pause";
+        OrbitButton.ToolTip = Graph.Sleeping
+            ? "GPU saver paused idle orbits. Click to wake for four seconds."
+            : "Pause or resume orbits. Hovering also pauses motion.";
     }
 
     private void FrameGraph(object sender, RoutedEventArgs e)

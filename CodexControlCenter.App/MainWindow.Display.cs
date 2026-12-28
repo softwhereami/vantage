@@ -19,14 +19,23 @@ public partial class MainWindow
         ["Console"] = new("#080D10","#DCE8E7","#8A9FA3","#ACD5D8","#7CC5CC","#D9A85E","#42626A","#293B41","#0C1419","#142027","#1A333B")
     };
 
-    private DrawingBrush? _dots;
+    private static Brush Texture(string path, double size, Brush ink, double opacity)
+    {
+        var area = new Rect(0, 0, size, size);
+        var drawing = new GeometryDrawing(null, new Pen(ink, 1), Geometry.Parse(path));
+        var texture = new DrawingBrush(drawing)
+        {
+            ViewportUnits = BrushMappingMode.Absolute, ViewboxUnits = BrushMappingMode.Absolute,
+            Viewport = area, Viewbox = area, TileMode = TileMode.Tile, Opacity = opacity
+        };
+        texture.Freeze();
+        return texture;
+    }
 
     private void ApplyScheme(StationOptions settings)
     {
         var colors = Displays.GetValueOrDefault(settings.Scheme ?? "") ?? Displays["Endurance"];
         var resources = Application.Current.Resources;
-        _dots ??= (DrawingBrush)FindResource("CoordinateGrid");
-        resources["CoordinateGrid"] = settings.Grid && !SystemParameters.HighContrast ? _dots : Brushes.Transparent;
         resources["TechFont"] = new FontFamily(settings.Face switch
         {
             "Lucida Console" => "Lucida Console, Consolas",
@@ -59,6 +68,25 @@ public partial class MainWindow
         Paint("ScrollThumb", colors.Rule);
         var accent = AppAccentPalette.Choices.FirstOrDefault(x => x.Name == _preferences.AccentPalette && x.Name != "Console");
         AppAccentPalette.ApplyDisplay(accent ?? new("Console", colors.Active, colors.Selected, colors.Selected, colors.Selected));
+        var tint = AppAccentPalette.Current.Accent;
+        Paint("Success", settings.SingleAccent ? tint : "#83D6AC");
+        Paint("Danger", settings.SingleAccent ? tint : "#E77D79");
+        Paint("AgentInk", settings.SingleAccent ? tint : "#B5A1DD");
+        Paint("FileInk", settings.SingleAccent ? tint : "#87B4D8");
+        if (settings.SingleAccent) Paint("Warning", tint);
+        resources["VaultCameraFps"] = settings.VaultCameraFps;
+        resources["GpuSaver"] = settings.GpuSaver;
+        resources["AllowMotion"] = CanAnimate;
+        resources["PickerAnimation"] = CanAnimate ? System.Windows.Controls.Primitives.PopupAnimation.Fade :
+            System.Windows.Controls.Primitives.PopupAnimation.None;
+        resources["InstrumentMotion"] = settings.Transitions && CanAnimate;
+        resources["SingleAccent"] = settings.SingleAccent;
+        bool texture = settings.Grid && !SystemParameters.HighContrast;
+        var ink = (Brush)resources["Phosphor"];
+        resources["CoordinateGrid"] = texture ? Texture("M8,8.5 H9", 18, ink, .24) : Brushes.Transparent;
+        resources["Blueprint"] = texture ? Texture("M0,.5 H32 M.5,0 V32 M14,16 H18 M16,14 V18", 32, ink, .085) : Brushes.Transparent;
+        resources["BranchGuides"] = texture ? Texture("M8.5,0 V32 M5,16.5 H12", 32, ink, .09) : Brushes.Transparent;
+        resources["Hatching"] = texture ? Texture("M0,8 L8,0", 8, ink, .065) : Brushes.Transparent;
         TerminalPaneControl.Configure(settings.ShellSize, settings.Scrollback, settings.Blink && CanAnimate,
             settings.Cursor, colors.Black, colors.Text, AppAccentPalette.Current.Accent);
         if (UsageHost.Content is UsagePane usage) usage.ShowTokenDetails(settings.Details);

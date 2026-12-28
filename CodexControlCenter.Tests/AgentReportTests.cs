@@ -16,6 +16,7 @@ public class AgentReportTests
             tool with { Id = "response", SessionId = "other", Kind = "AgentMessage" }
         ], new("other",now,20,null,300,null,null,null,null,"test"));
         Assert.Equal(1,report.Tools);
+        Assert.Equal(now, Assert.Single(report.OperationTimes));
         Assert.Null(report.Usage);
         Assert.Empty(report.Response);
         Assert.DoesNotContain("fixture-secret",report.Request);

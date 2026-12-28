@@ -21,7 +21,13 @@ public partial class MainWindow
         {
             if (ActivityScope.IsVisible) QueueScopeUpdate();
         };
-        _channelClock.Tick += (_, _) => UpdateChannelClock();
+        _channelClock.Tick += (_, _) =>
+        {
+            UpdateChannelClock();
+            if (ClockPulse.IsVisible && CanAnimate && Options.Transitions && !Options.GpuSaver)
+                ClockPulse.BeginAnimation(OpacityProperty, new DoubleAnimation(.5, 1, TimeSpan.FromMilliseconds(380))
+                    { FillBehavior = FillBehavior.Stop });
+        };
         Closed += (_, _) => _channelClock.Stop();
         IsVisibleChanged += (_, _) => UpdateChannelClock();
         StateChanged += (_, _) => UpdateChannelClock();
@@ -97,7 +103,7 @@ public partial class MainWindow
             return;
         }
         if (_displayedTurn != observed && _preferences.AmbientMotion &&
-            SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
+            CanAnimate)
             ChannelSignal.BeginAnimation(OpacityProperty, new DoubleAnimation(.35, 1, TimeSpan.FromMilliseconds(340))
                 { FillBehavior = FillBehavior.Stop });
         _displayedTurn = observed;

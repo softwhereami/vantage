@@ -134,7 +134,7 @@ public partial class MainWindow
             foreach (var item in catalog)
             {
                 if (term.Length == 0 && basic.IsChecked == true &&
-                    !new[] { "Instrument palette", "Terminal typeface", "Always on top", "Windows startup", "Top processes", "Focus CPU", "Message size", "Conversation panes", "Review attachments", "Shell text", "Transitions", "Default project access", "Monitor only", "Quiet alerts", "Last used model", "Keep monitor on top" }.Any(x => item.Keywords.Contains(x,StringComparison.Ordinal))) continue;
+                    !new[] { "Instrument palette", "GPU saver", "Single accent", "Icons only", "Reduce motion", "Terminal typeface", "Always on top", "Windows startup", "Top processes", "Focus CPU", "Message size", "Conversation panes", "Review attachments", "Shell text", "Transitions", "Default project access", "Monitor only", "Quiet alerts", "Last used model", "Keep monitor on top" }.Any(x => item.Keywords.Contains(x,StringComparison.Ordinal))) continue;
                 if (term.Length > 0 ? !item.Keywords.Contains(term, StringComparison.OrdinalIgnoreCase)
                     : sections.SelectedIndex != item.Group && sections.SelectedIndex != groups.Length - 1) continue;
                 if (previous != item.Group)
@@ -182,7 +182,8 @@ public partial class MainWindow
             Pick("Instrument palette", "Base colors for panels, text, graphs and shell.", o.Scheme, Displays.Keys.ToArray(), x => o = o with { Scheme = x });
             Pick("Accent override", "Console follows the selected instrument palette.", staged.AccentPalette, AppAccentPalette.Choices.Select(p => p.Name).ToArray(), x => staged = staged with { AccentPalette = x });
             Pick("Terminal typeface", "Panel labels, readouts and monospaced messages.", o.Face, ["Consolas","Cascadia Mono","Lucida Console","Courier New"], x => o = o with { Face = x });
-            Switch("Coordinate grid", "Show dots on instruments and empty surfaces.", o.Grid, x => o = o with { Grid = x });
+            Switch("Single accent", "Use the active accent for status and instrument colors.", o.SingleAccent, x => o = o with { SingleAccent = x });
+            Switch("Coordinate grid", "Show dots, blueprint guides and background textures.", o.Grid, x => o = o with { Grid = x });
             Switch("Scanlines", "A faint horizontal texture on the console.", o.Scanlines, x => o = o with { Scanlines = x });
             Switch("Primary clock", "Display the clock above the system readings.", o.Clock, x => o = o with { Clock = x });
             Switch("UTC primary time", "Swap the local and UTC clocks.", o.UtcPrimary, x => o = o with { UtcPrimary = x });
@@ -193,6 +194,7 @@ public partial class MainWindow
             Switch("Always on top", "Keep the main window above other applications.", o.AlwaysOnTop, x => o = o with { AlwaysOnTop = x });
             Switch("Display menu at startup", "The menu remains accessible from the footer.", o.Menu, x => o = o with { Menu = x });
             Switch("Module keys", "Show the bottom row of destination switches.", o.Keys, x => o = o with { Keys = x });
+            Switch("Icons only", "Keep destination names in tooltips.", o.IconsOnly, x => o = o with { IconsOnly = x });
             Switch("Shortcut labels", "Print the Alt key combinations on each switch.", o.KeyHints, x => o = o with { KeyHints = x });
             Switch("Alt shortcuts", "Alt with 1 through 0, minus or equals switches modules.", o.CommandKeys, x => o = o with { CommandKeys = x });
             Switch("Mirror side panels", "Place hardware on the right and Codex telemetry on the left.", o.Mirror, x => o = o with { Mirror = x });
@@ -207,7 +209,9 @@ public partial class MainWindow
             Pick("Graph history · seconds", "Maximum visible hardware history.", o.History, [15,30,60,120,300,600], x => o = o with { History = x });
             Switch("CPU load", "Total processor use.", o.Cpu, x => o = o with { Cpu = x });
             Switch("Physical memory", "Used and available RAM.", o.Ram, x => o = o with { Ram = x });
-            Switch("GPU engine", "Busiest graphics engine reported by Windows.", o.Gpu, x => o = o with { Gpu = x });
+            Pick("Vault camera · FPS", "Higher limits use more GPU while moving. Vaults over 1,000 nodes cap at 60 FPS. GPU saver caps at 30.", o.VaultCameraFps, [60,72,90,120,144], x => o = o with { VaultCameraFps = x });
+            Switch("GPU saver", "Limit camera movement to 30 FPS, pause idle orbits after four seconds and disable the footer pulse. Click Wake to resume.", o.GpuSaver, x => o = o with { GpuSaver = x });
+            Switch("GPU engine", "Compare the busiest GPU engine for Vantage with the system peak.", o.Gpu, x => o = o with { Gpu = x });
             Switch("Network traffic", "Upload and download across active interfaces.", o.Network, x => o = o with { Network = x });
             Switch("Focus CPU and memory", "This Vantage process, Codex processes in this Windows session, and the app’s reported WebView2 environments.", o.ProcessFocus, x => o = o with { ProcessFocus = x });
             Switch("Top processes", "List local process names, CPU and working memory.", o.Processes, x => o = o with { Processes = x });
@@ -232,7 +236,8 @@ public partial class MainWindow
             Switch("Blink cursor", "Respect the Windows animation preference.", o.Blink, x => o = o with { Blink = x });
             group++;
             Switch("Startup sequence", "Brief local system readout. Press any key to skip.", o.Boot, x => o = o with { Boot = x });
-            Switch("Workspace transitions", "Short fade when changing workspaces.", o.Transitions, x => o = o with { Transitions = x });
+            Switch("Reduce motion", "Stop automatic orbits, pulses and interface animations.", o.ReduceMotion, x => o = o with { ReduceMotion = x });
+            Switch("Workspace transitions", "Short fades on hover and workspace changes.", o.Transitions, x => o = o with { Transitions = x });
             Switch("Turn pulses", "Pulse the channel light once when a turn starts.", staged.AmbientMotion, x => staged = staged with { AmbientMotion = x });
             Switch("Command sound", "Play a Windows cue when launching a local command.", o.Sound, x => o = o with { Sound = x });
             group++;

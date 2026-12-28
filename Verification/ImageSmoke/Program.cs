@@ -1,4 +1,6 @@
 using System.IO;
+using Matrix4x4 = System.Numerics.Matrix4x4;
+using Vector3 = System.Numerics.Vector3;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
@@ -71,6 +73,8 @@ internal static class Program
             VerifyVault(app, path);
             VerifyVaultMergeReview();
             VerifyOrbits();
+            VerifyStarfield();
+            VerifyCameraBudget();
             VerifyLargeGraph();
         }
         finally
@@ -78,6 +82,41 @@ internal static class Program
             window.Close();
             File.Delete(path);
         }
+    }
+
+    private static void VerifyCameraBudget()
+    {
+        var accept = typeof(VaultGraphView).GetMethod("TakeCameraFrame", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        foreach (int limit in new[] { 30, 60, 72, 90, 120, 144 })
+        {
+            var graph = new VaultGraphView();
+            graph.Resources["GpuSaver"] = limit == 30;
+            if (limit != 90) graph.Resources["VaultCameraFps"] = limit == 30 ? 144 : limit;
+            bool Frame(double seconds) => (bool)accept.Invoke(graph, [TimeSpan.FromSeconds(seconds)])!;
+            int frames = Enumerable.Range(0, 1000).Count(i => Frame(i / 1000d));
+            Check(frames == limit, $"Camera honors the {limit} FPS limit with high-frequency mouse input");
+            Check(Frame(5) && !Frame(5.001), $"Camera skips missed frames after a stall at {limit} FPS");
+        }
+    }
+
+    private static void VerifyStarfield()
+    {
+        var project = typeof(VaultGraphView).GetMethod("ProjectStar", BindingFlags.NonPublic | BindingFlags.Static)!;
+        Point? At(Vector3 star, float yaw = 0, float pan = 0, double distance = 3.5) =>
+            (Point?)project.Invoke(null, [star, Matrix4x4.CreateRotationY(yaw), new Vector3(pan, 0, 0),
+                distance, 800d, new Size(800, 600)]);
+        Vector3 near = new(0, 0, -100), far = new(0, 0, -400);
+        Check(At(near) == new Point(400, 300) && At(-near) is null,
+            "Star projection rejects points behind the camera");
+        Check(At(near, pan: 1)!.Value.X < At(far, pan: 1)!.Value.X && At(far, pan: 1)!.Value.X < 400,
+            "Near stars shift more than distant stars during a pan");
+        var offAxis = new Vector3(15, 0, -200);
+        Check((At(offAxis, (float)Math.Tau)!.Value - At(offAxis)!.Value).Length < .001 &&
+            (At(near, MathF.PI - .0001f) is null && At(near, -MathF.PI + .0001f) is null) &&
+            (At(-near, MathF.PI)!.Value - At(-near, -MathF.PI)!.Value).Length < .001,
+            "Full rotations and the yaw boundary preserve the starfield");
+        Check(Math.Abs(At(offAxis, distance: .05)!.Value.X - At(offAxis)!.Value.X) < 2,
+            "Zooming from the overview into a branch keeps distant stars stable");
     }
 
     private static void VerifyOrbits()
@@ -138,6 +177,37 @@ internal static class Program
                 ((VaultEntry)item.GetType().GetProperty("Entry")!.GetValue(item)!).RelativePath == path);
             return (Point)node.GetType().GetProperty("Center")!.GetValue(node)!;
         }
+        var background = (DrawingVisual)VisualTreeHelper.GetChild(graph, 0);
+        var objects = (DrawingVisual)VisualTreeHelper.GetChild(graph, 1);
+        var initial = CenterOf("category5");
+        static IEnumerable<StreamGeometry> Rings(DrawingGroup group)
+        {
+            foreach (var item in group.Children)
+            {
+                if (item is DrawingGroup nested)
+                    foreach (var ring in Rings(nested)) yield return ring;
+                if (item is GeometryDrawing { Geometry: StreamGeometry geometry }) yield return geometry;
+            }
+        }
+        var firstRing = Rings(background.Drawing).First();
+        typeof(VaultGraphView).GetMethod("PositionAt", flags)!.Invoke(graph, [245d]);
+        typeof(VaultGraphView).GetMethod("DrawScene", flags)!.Invoke(graph, null);
+        Check((initial - CenterOf("category5")).Length > .1 && objects.Drawing.Children.Count > 0,
+            "Moving layer advances the Vault projection");
+        Check(ReferenceEquals(firstRing, Rings(background.Drawing).First()),
+            "Camera-stationary orbits retain the projected ring geometry");
+        var dragging = typeof(VaultGraphView).GetField("orbiting", flags)!;
+        dragging.SetValue(graph, true);
+        var start = CenterOf("");
+        for (int i = 0; i < 100; i++)
+            typeof(VaultGraphView).GetMethod("Pan", flags)!.Invoke(graph, [new Vector(.5, -.25)]);
+        var end = CenterOf("");
+        Check((end - start - new Vector(50, -25)).Length < .01, "Fast pan preserves all accumulated input");
+        var previewRing = Rings(background.Drawing).Last();
+        dragging.SetValue(graph, false);
+        graph.InvalidateVisual();
+        Check((CenterOf("") - end).Length < .01 && !ReferenceEquals(previewRing, Rings(background.Drawing).Last()),
+              "Release restores full ring detail without shifting the view");
         graph.SetSelection("category5");
         graph.FrameSelection();
         var center = new Point(400, 300);
@@ -366,4 +436,3 @@ internal static class Program
         Console.WriteLine($"PASS {label}");
     }
 }
-

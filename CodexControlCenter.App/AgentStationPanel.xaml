@@ -3,7 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="clr-namespace:CodexControlCenter.App"
              Foreground="{DynamicResource Ink}" Background="{DynamicResource Canvas}">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+    <ScrollViewer Background="{DynamicResource Blueprint}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
     <StackPanel Margin="5">
         <DockPanel Margin="1,1,1,6">
             <TextBlock DockPanel.Dock="Right" Text="{Binding ChildAgentActivity.Count, StringFormat={}{0} AGENTS}"
@@ -40,7 +40,7 @@
                 <TextBlock Text="{Binding Tokens}" TextWrapping="Wrap" ToolTip="{Binding UsageSource}" Margin="0,2,0,0"/>
             </StackPanel>
         </local:ConsoleFrame>
-        <TextBlock Text="SESSION AGENTS" Style="{StaticResource SectionLabel}" Margin="1,9,0,0"/>
+        <TextBlock Text="SESSION AGENTS" Foreground="{DynamicResource AgentInk}" Style="{StaticResource SectionLabel}" Margin="1,9,0,0"/>
         <TextBlock Text="No subagents recorded for this chat." Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="1,4">
             <TextBlock.Style>
                 <Style TargetType="TextBlock">

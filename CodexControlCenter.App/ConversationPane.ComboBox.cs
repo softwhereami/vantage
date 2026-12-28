@@ -13,6 +13,6 @@ public sealed class ConversationPaneComboBox : ComboBox
         popup.Placement = PlacementMode.Top;
         popup.PlacementTarget = this;
         popup.VerticalOffset = -4;
-        popup.PopupAnimation = SystemParameters.ClientAreaAnimation ? PopupAnimation.Fade : PopupAnimation.None;
+        popup.SetResourceReference(Popup.PopupAnimationProperty, "PickerAnimation");
     }
 }
